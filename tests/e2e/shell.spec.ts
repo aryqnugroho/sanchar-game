@@ -108,6 +108,13 @@ test('panel di ponsel mendatar sempit: penanda tepi bersusun tanpa membekukan bi
     await page.locator(id).tap()
     const { tick } = await snapshot(page)
     await expect.poll(async () => (await snapshot(page)).tick).toBeGreaterThan(tick + 60)
+    await expect.poll(() => page.evaluate(() => {
+      const deck = document.querySelector('.deck')!.getBoundingClientRect()
+      return [...document.querySelectorAll('.marker:not([hidden]) :is(i, span)')].some(el => {
+        const r = el.getBoundingClientRect()
+        return r.width && r.bottom > deck.top && r.top < deck.bottom && r.right > deck.left && r.left < deck.right
+      })
+    })).toBe(false)
   }
   expect(await mode(page)).toBe('playing')
   await context.close()
@@ -235,8 +242,16 @@ const inspectPanel = (page: Page, touch: boolean) => page.evaluate((min) => {
   }
   for (const b of p.querySelectorAll('button')) {
     const s = b.getBoundingClientRect()
+    if (!s.width) continue
     if (min && Math.min(s.width, s.height) < 43.5) out.push(`${b.textContent!.trim() || b.className} ${s.width.toFixed(0)}×${s.height.toFixed(0)}`)
     if (b.scrollWidth > b.clientWidth + 1) out.push(`${b.textContent!.trim()} teks meluap`)
+  }
+  const deck = document.querySelector('.deck')!.getBoundingClientRect()
+  if (deck.width) {
+    for (const m of document.querySelectorAll('.marker:not([hidden]) :is(i, span)')) {
+      const mr = m.getBoundingClientRect()
+      if (mr.width && mr.left < deck.right - 0.5 && deck.left < mr.right - 0.5 && mr.top < deck.bottom - 0.5 && deck.top < mr.bottom - 0.5) out.push('marker × .deck')
+    }
   }
   return out
 }, touch)

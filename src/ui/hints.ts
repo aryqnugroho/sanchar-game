@@ -8,7 +8,8 @@ export interface Hint { kind: 'alert' | 'obstacle' | 'tutorial', text: string }
 export interface HintContext {
   mission: Mission
   tutorial: boolean
-  training?: boolean
+  training?: import('./training').TrainingLog | null
+  panel?: import('./panel').PanelKind | null
   touch: boolean
   /** Event terakhir per jenis pada run ini */
   last: Partial<Record<SimEvent['kind'], SimEvent>>
@@ -44,21 +45,8 @@ export function selectHint(s: Snapshot, c: HintContext): Hint | null {
   if (s.base.handover !== null) return teach(hint.handover)
 
   if (c.training) {
-    const pick = (key: string, tap: string) => c.touch ? tap : key
-    if (carrying) {
-      if (s.base.up) return teach('3/3 · Posko terhubung. Tunggu paket tiba di server.')
-      if (s.active === 'ugv') return teach(pick('3/3 · Tekan V. Bawa UAV ke posko.', '3/3 · Pilih UAV dan kembali ke posko.'))
-      return teach(s.context === 'LAND' ? pick('3/3 · Tekan F untuk mendarat di posko.', '3/3 · Pilih Land di posko.') : '3/3 · Ikuti Basecamp. Dekati posko untuk mengirim data.')
-    }
-    if (!s.nodes.some(n => n.report)) {
-      if (s.active === 'uav') return teach(pick('1/3 · Tekan V. Dekati N1 dengan UGV.', '1/3 · Pilih UGV. Dekati N1.'))
-      if (s.nodes.some(n => n.link === 'CONNECTED')) return teach('1/3 · Wi-Fi aktif. Tunggu paket sensor.')
-      return teach(pick('1/3 · W maju, A/D belok. Ikuti panah ke sensor.', '1/3 · Geser joystick mengikuti panah ke sensor.'))
-    }
-    if (s.active === 'ugv') return teach(pick('2/3 · Data tersimpan. Tekan V untuk memilih UAV.', '2/3 · Data tersimpan. Ketuk UAV.'))
-    if (s.context === 'TAKE_OFF') return teach(pick('2/3 · Tekan F agar UAV menerima data lewat SiK.', '2/3 · Ketuk Take Off untuk menerima data lewat SiK.'))
-    if (s.sik.obstacleIds.length) return teach(pick('2/3 · Tahan E untuk naik melewati penghalang.', '2/3 · Naikkan UAV melewati penghalang.'))
-    return teach(s.sik.state === 'CONNECTED' ? '2/3 · SiK aktif. Tunggu transfer dari UGV.' : '2/3 · Dekati UGV agar radio SiK tersambung.')
+    const text = c.training.hint(s, c.touch, c.panel ?? null)
+    return text ? teach(text) : null
   }
   if (!c.tutorial) return null
   if (last.SERVER_INGEST && s.nodes.some((n) => !n.done) && since('SERVER_INGEST') < 5000 && s.nodes.filter((n) => n.serverSeq !== null).length === 1) return teach(hint.first)

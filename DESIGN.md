@@ -50,7 +50,9 @@ Bangunan yang menutup pemain memudar lokal sekitar 150 ms. Collider serta volume
 
 ## 4. Spesifikasi layar
 
-Training berdampingan dengan Mission Select. First Signal memperlihatkan tiga tahap jaringan dengan ikon kendaraan. Field Guide memakai bagian yang dapat dibuka sesuai kebutuhan. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya agar teks tidak bertumpuk. Pertahankan dunia 3D dan label sumber.
+Training berdampingan dengan Mission Select. First Signal menyediakan pilihan UAV dan tiga pengantar singkat. Saat layar pendek, tombol awal tetap didahulukan. Panel samping dapat digulir tanpa bilah gulir. Field Guide memakai bagian yang dapat dibuka sesuai kebutuhan. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya. Pertahankan dunia 3D dan label sumber.
+
+Tombol panah atau H meringkas rincian misi dan petunjuk sambil mempertahankan waktu serta progres ringkas (0/3 atau 0/7). Pada ponsel kecil, panel hidup mendapat ruang dari rincian misi. Panel samping memakai gradien pudar bawah tanpa bilah gulir. Telemetry selalu menampilkan status hop dan jalur pandang (LOS Clear atau Blocked · Trees/Building/Hill), empat metrik per tab kategori (Signal, Quality, Traffic, Packets/Reply), tab Graph pada layar ringkas, kartu penjelasan per metrik dengan warna N/A netral, serta panduan satu baris. Badge tepi minimap dirapikan agar tidak saling bertumpuk. Kendali tetap aktif.
 
 Detail lingkungan memakai gaya low-poly yang sama. Alur air, pasir dan rumpun tepi sungai mengikuti batas air. Kerikil menandai bahu jalan. Detail atap, panel surya dan ventilasi tidak menambah penghalang radio maupun fisika.
 

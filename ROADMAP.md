@@ -27,7 +27,7 @@ Setiap tiket harus memiliki kondisi awal, hasil teramati dan bukti pengujian. Gu
 
 ## Status
 
-Diperbarui 31 Desember 2026. Regresi terakhir mencakup 119/119 uji unit dan 38/38 uji browser (Chromium dengan emulasi layar dan sentuhan). Typecheck dan build lulus.
+Diperbarui 31 Desember 2026. Regresi terakhir mencakup 124/124 uji unit dan 39/39 uji browser (Chromium dengan emulasi layar dan sentuhan). Typecheck dan build lulus.
 
 | Tiket | Status | Bukti |
 |---|---|---|
@@ -39,7 +39,7 @@ Diperbarui 31 Desember 2026. Regresi terakhir mencakup 119/119 uji unit dan 38/3
 | B05 | DONE | T08 dengan keyboard dan sentuhan potret, tata letak di 13 ukuran layar. Varian logo tanpa descriptor belum ada |
 | B06 | ACTIVE | Isyarat, jeda, senyap, dan puncak −1,86 dBFS teruji otomatis. Uji dengar manusia (T18) belum dilakukan |
 | B07 | ACTIVE | Regresi otomatis lulus. Uji ponsel fisik, sesi lima menit, dan uji lima pemain belum dilakukan |
-| UX-3 | DONE | Training First Signal sampai kuis dengan keyboard dan sentuhan, Field Guide, petunjuk sesuai kendaraan aktif, tata letak HUD lanskap, detail desa dan sungai, koreksi alarm SiK serta Retry. Uji training, shell, hints, scenery dan audio. Uji manusia tetap di B06–B07. |
+| UX-3 | DONE | Training First Signal bebas eksplorasi 1 km² (tanpa tenggat/energi/kuis) dengan ganti Multirotor dan Fixed-wing di dalam sesi, Field Guide berbatas pudar, Link Telemetry tanpa scrollbar dengan tab kategori serta status LOS/penghalang, tombol lipat HUD berprogres ringkas, pemisahan badge tepi minimap, dan perbaikan safe-area penanda. Uji training, telemetry, shell, hints, scenery, dan audio. Uji manusia tetap di B06–B07. |
 | C01 | DONE | T13 di tests/unit/flight.test.ts |
 | C02 | DONE | M02 dan M03 di tests/unit/missions.test.ts |
 | C03 | DONE | T15 dan dua pilihan UAV M05, juga diputar ulang di browser dengan jumlah event dan skor yang sama |

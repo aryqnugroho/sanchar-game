@@ -68,5 +68,6 @@ export type Action =
   | { type: 'switch' }
   | { type: 'context' }
   | { type: 'loiter' }
+  | { type: 'swapUav', uav: UavType }
 
 export interface Command { tick: number, order: number, action: Action }

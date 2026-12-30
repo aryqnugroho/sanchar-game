@@ -76,9 +76,11 @@ Jalur barat mengikuti (45,202), (62,155), (54,130), (62,85), (108,88), (150,101)
 
 ### Tutorial kontekstual
 
-**Training · First Signal** dapat dipilih dari judul tanpa membuka sektor. Tim posko memerlukan satu laporan dalam lima menit. Pemain membawa UGV mengikuti panah ke sekolah, menunggu paket Wi-Fi, lalu menerbangkan multirotor untuk meneruskan cache lewat SiK. UAV dapat tetap di dekat posko untuk relay atau mendarat di pad. Pakai peta dan aturan radio M01. Laporan pertama dari sensor mana pun dalam buku server mengakhiri latihan. Skor dan progres kampanye tidak berubah.
+**Training · First Signal** memakai peta pesisir 1 km² dengan jalan melingkar di sekitar klinik, sekolah, bukit barat dan teluk selatan. Pilih Multirotor atau Fixed-wing sebelum bermain, atau ganti langsung selama sesi melalui tombol deck HUD maupun menu Pause (UAV baru mulai aman di pad tanpa mengubah posisi UGV, cache laporan, jejak peta, atau Flight Log). Eksplorasi bebas tanpa tenggat, pengurasan energi, skor, atau kuis. Sesi berlanjut setelah semua laporan sampai. Pemain dapat mengulang atau keluar melalui Pause. Aturan radio, jarak, hambatan dan penerimaan server sama dengan kampanye.
 
-Petunjuk 1/3–3/3 mengikuti muatan dan kendaraan aktif, termasuk jika pemain menerbangkan UAV lebih dahulu. Peringatan energi dan hambatan tetap diutamakan. Buka Field Guide dari Training atau Pause untuk membaca istilah tanpa menghabiskan waktu. Kuis penutup membedakan CACHED dan DELIVERED. Jawaban keliru memberi petunjuk dan boleh dicoba kembali. Pemain dapat keluar atau langsung mencoba First Contact setelah menjawab benar.
+Flight Log di Pause → Field Guide menandai tujuh langkah dalam urutan bebas. Buka Map, buka Link Telemetry, ambil satu laporan, terbang minimal 60 m dari pad, naik 10 m dari ketinggian awal, terima laporan di UAV dan teruskan ke posko. Indikator 7/7 tidak menghentikan kendaraan. Tekan H atau ketuk panah di panel misi untuk menyembunyikan petunjuk.
+
+Percobaan pertama melewati rumpun pohon di dekat N3. Untuk menguji LOS, parkir UGV di jalan barat klinik dan terbangkan multirotor di sisi timur. Bandingkan posisi rendah dan tinggi. Setelah atap terlewati, kenaikan lebih lanjut juga memperbesar jarak antarantena. Periksa RSSI, SNR dan PDR. Gunakan data simulasi yang tersedia, termasuk N/A ketika penerima belum memperoleh pengukuran.
 
 | Pemicu pertama | Petunjuk | Hilang ketika |
 |---|---|---|

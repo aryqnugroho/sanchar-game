@@ -301,20 +301,62 @@ export function drawMinimap(canvas: HTMLCanvasElement, level: Level, s: Snapshot
     c.restore()
   }
   const size = Math.max(6, w / 20)
-  const rim: ToScreen = (q) => {
+  const rimRadius = r - size - 3
+  const northAngle = -VIEW_YAW
+  const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
+  const rimPoint = (angle: number): Point => ({ x: r + Math.sin(angle) * rimRadius, z: r - Math.cos(angle) * rimRadius })
+  const place = (q: Point): { at: Point, angle: number, clamped: boolean } => {
     const p = to(q)
     const d = Math.hypot(p.x - r, p.z - r)
-    const k = Math.min(1, (r - size - 3) / (d || 1))
-    return { x: r + (p.x - r) * k, z: r + (p.z - r) * k }
+    if (d < rimRadius) return { at: p, angle: 0, clamped: false }
+    const angle = Math.atan2(p.x - r, r - p.z)
+    return { at: rimPoint(angle), angle, clamped: true }
   }
+
+  // Pisahkan sudut penanda di tepi lingkaran agar N, sensor, posko, dan kendaraan lain tidak saling menumpuk.
+  const slots = new Map<string, ReturnType<typeof place>>()
+  for (const n of level.nodes) {
+    const found = s.nodes.find((x) => x.id === n.id)?.discovered
+    slots.set(`n${n.id}`, place(found ? n : n.area))
+  }
+  slots.set('base', place(level.basecamp))
+  const showOther = s.active === 'ugv' ? s.uav.airborne : true
+  if (showOther) slots.set('other', place(s.active === 'ugv' ? s.uav : s.ugv))
+
+  const rimItems = [...slots.values()].filter((v) => v.clamped)
+  const minGap = Math.min(0.85, (size * 2.55 + 4) / Math.max(12, rimRadius))
+  for (let pass = 0; pass < 24; pass++) {
+    for (let i = 0; i < rimItems.length; i++) {
+      for (let j = i + 1; j < rimItems.length; j++) {
+        const a = rimItems[i]!
+        const b = rimItems[j]!
+        const diff = wrapAngle(b.angle - a.angle)
+        if (Math.abs(diff) < minGap) {
+          const push = (minGap - Math.abs(diff)) / 2
+          const dir = diff >= 0 ? 1 : -1
+          a.angle = wrapAngle(a.angle - dir * push)
+          b.angle = wrapAngle(b.angle + dir * push)
+        }
+      }
+    }
+    for (const item of rimItems) {
+      const diff = wrapAngle(item.angle - northAngle)
+      if (Math.abs(diff) < minGap) {
+        item.angle = wrapAngle(northAngle + (diff >= 0 ? 1 : -1) * minGap)
+      }
+    }
+  }
+  for (const item of rimItems) item.at = rimPoint(item.angle)
+
   overlayNodes(c, { ...level, nodes: level.nodes.map((n) => ({ ...n, area: { ...n.area } })) }, s.nodes.map((n) => ({ id: n.id, discovered: true, done: n.done })), (p) => {
+    if (p.x === level.basecamp.x && p.z === level.basecamp.z) return slots.get('base')!.at
     const node = level.nodes.find((n) => n.x === p.x && n.z === p.z)
-    const found = node && s.nodes.find((n) => n.id === node.id)?.discovered
-    return rim(node && !found ? node.area : p)
+    if (node) return slots.get(`n${node.id}`)!.at
+    return place(p).at
   }, size)
-  if (s.active === 'ugv' ? s.uav.airborne : true) {
+  if (showOther) {
     const other = s.active === 'ugv' ? s.uav : s.ugv
-    arrow(c, rim(other), other.heading - VIEW_YAW, s.active === 'ugv' ? t.air : t.ink, size)
+    arrow(c, slots.get('other')!.at, other.heading - VIEW_YAW, s.active === 'ugv' ? t.air : t.ink, size)
   }
   arrow(c, { x: r, z: r }, me.heading - VIEW_YAW, t.signal, size * 1.15)
 
@@ -323,6 +365,5 @@ export function drawMinimap(canvas: HTMLCanvasElement, level: Level, s: Snapshot
   c.beginPath()
   c.arc(r, r, r - 2, 0, Math.PI * 2)
   c.stroke()
-  const north = { x: r + Math.sin(-VIEW_YAW) * (r - 9), z: r - Math.cos(-VIEW_YAW) * (r - 9) }
-  badge(c, north, 'N', t.panel, t.ink, 6.5)
+  badge(c, rimPoint(northAngle), 'N', t.panel, t.ink, 6.5)
 }

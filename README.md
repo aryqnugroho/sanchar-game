@@ -68,7 +68,9 @@ Buka alamat **Network** yang tercetak dari browser ponsel. Selama perintah ini b
 
 ## Cara bermain
 
-Baru pertama bermain? Pilih **Training → Start Training** untuk mencoba First Signal. Kirim satu laporan dalam lima menit, lihat jalur paket dan waktu tempuhnya, lalu jawab kuis singkat. Latihan bisa diulang tanpa mengubah skor atau membuka sektor kampanye. Buka **Field Guide** dari Training atau Pause untuk melihat kontrol dan arti istilah seperti RSSI, SNR, PDR, dan ACK.
+Pilih **Training → Start Training** untuk menjelajahi pesisir seluas 1 km² dengan Multirotor atau Fixed-wing. Pesawat juga dapat diganti langsung di dalam sesi melalui tombol di panel bawah atau menu **Pause** tanpa menghilangkan posisi UGV, data sensor, maupun jejak peta. Sesi bebas tidak memiliki tenggat, batas energi, kuis atau skor. Pengiriman laporan tidak mengakhiri latihan. Untuk keluar, buka **Pause → Exit Mission**.
+
+Buka peta dan Link Telemetry untuk memantau status LOS/penghalang, berpindah tab kategori metrik (`Signal`, `Quality`, `Traffic`, `Packets`/`Reply`, serta `Graph` di layar kecil), dan mengetuk metrik untuk melihat artinya. Coba rute di balik klinik dan bandingkan RSSI saat UAV naik. **Pause → Field Guide → Flight Log** mencatat tujuh langkah yang dapat dikerjakan dalam urutan bebas. Progres latihan berlaku selama sesi dan tidak membuka sektor kampanye.
 
 Untuk memainkan kampanye, pilih **Start** atau **Mission Select**.
 
@@ -91,6 +93,7 @@ Setiap laporan melewati empat titik: Sensor → UGV → UAV → Basecamp. Rel ke
 | Lepas landas, mendarat, pulihkan UGV | `F` | Tombol aksi yang muncul |
 | Naik dan turun (UAV) | `E` dan `Q` | Tombol panah atas dan bawah |
 | Loiter, terbang memutar (fixed-wing) | `L` | Tombol orbit |
+| Ringkas panel misi dan petunjuk | `H` | Ketuk panah di header misi |
 | Peta taktis | `M` | Ketuk minimap |
 | Telemetri | `T` | Tombol grafik |
 | Lapisan cakupan dan jaringan | `R` | Tombol lapisan |

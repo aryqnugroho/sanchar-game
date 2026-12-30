@@ -116,13 +116,18 @@ export class GameView {
       this.world = createWorld(level, QUALITY[this.quality].detail, strip)
       this.scene.add(this.world.group)
     }
-    if (!this.uav || this.uavType !== uav) {
-      if (this.uav) this.scene.remove(this.uav.group)
-      this.uavType = uav
-      this.uav = createUavModel(uav)
-      this.scene.add(this.uav.group)
-    }
+    this.setUav(uav)
     this.cut()
+  }
+
+  /** Mengganti model UAV di tempat tanpa memuat ulang dunia atau menghapus jejak UGV. */
+  setUav(uav: UavType): void {
+    if (this.uavType === uav && this.uav) return
+    if (this.uav) this.scene.remove(this.uav.group)
+    this.uavType = uav
+    this.uav = createUavModel(uav)
+    this.scene.add(this.uav.group)
+    this.ribbon.uav.clear()
   }
 
   setQuality(quality: Graphics): void {

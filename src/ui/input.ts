@@ -7,8 +7,8 @@ const HOLD: Record<string, Held> = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
   Space: 'brake', ShiftLeft: 'boost', ShiftRight: 'boost', KeyE: 'climb', KeyQ: 'descend',
 }
-export type Press = 'switch' | 'context' | 'loiter' | 'map' | 'overlay' | 'telemetry' | 'pause' | 'close'
-const PRESS: Record<string, Press> = { KeyV: 'switch', Tab: 'switch', KeyF: 'context', KeyL: 'loiter', KeyM: 'map', KeyR: 'overlay', KeyT: 'telemetry', Escape: 'close' }
+export type Press = 'fold' | 'switch' | 'context' | 'loiter' | 'map' | 'overlay' | 'telemetry' | 'pause' | 'close'
+const PRESS: Record<string, Press> = { KeyH: 'fold', KeyV: 'switch', Tab: 'switch', KeyF: 'context', KeyL: 'loiter', KeyM: 'map', KeyR: 'overlay', KeyT: 'telemetry', Escape: 'close' }
 
 export interface InputOptions {
   joystick: HTMLElement

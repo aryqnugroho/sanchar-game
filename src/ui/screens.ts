@@ -15,6 +15,7 @@ import { HOP_BAND, HOP_NAME, NODE_NAME, SCORE_NAME, UAV_NAME, badgeText, desc, f
 import { tokens as t } from './theme'
 import { HOP_COLOR } from '../rendering/effects'
 import { planRoute } from '../world/route'
+import { obstruction, obstructionLabel } from './training'
 
 /** Isi satu layar. mount dipanggil setelah HTML terpasang, untuk canvas dan status awal. */
 export interface Screen { kind: 'cover' | 'side' | 'full' | 'dialog' | 'plan', title: string, html: string, mount?: (root: HTMLElement) => void }
@@ -155,12 +156,18 @@ export const aboutScreen = (): Screen => ({
   html: `${heading(label.about, 'back')}<div class="prose"><p>${desc.about}</p><p>${desc.source}</p><p>${desc.aboutAudio}</p><p>${desc.aboutLibraries}</p><p class="fine" lang="en">Version ${version}</p></div>`,
 })
 
-export const pauseScreen = (m: Mission, reason: string): Screen => ({
-  kind: 'dialog',
-  title: label.paused,
-  html: `<h1 lang="en">${label.paused}</h1><p>${reason}</p><p class="where" lang="en">${m.title}</p>
+export const pauseScreen = (m: Mission, reason: string, uav?: UavType): Screen => {
+  const aircraftChoice = m.freeRoam && uav
+    ? `<div class="choice small pause-uav" role="group" aria-label="Aircraft">${m.uavOptions.map((u) => `<button data-action="swap-uav" data-arg="${u}" aria-pressed="${u === uav}" lang="en">${icons[u]}${UAV_NAME[u]}</button>`).join('')}</div>`
+    : ''
+  return {
+    kind: 'dialog',
+    title: label.paused,
+    html: `<h1 lang="en">${label.paused}</h1><p>${reason}</p><p class="where" lang="en">${m.title}</p>
+    ${aircraftChoice}
     <nav class="menu">${button('resume', label.resume, 'primary big')}<div class="pair">${button('retry', label.retry)}${button('guide', 'Field Guide')}</div>${button('settings', label.settings)}${button('ask-exit', label.exit)}</nav>`,
-})
+  }
+}
 
 export const confirmScreen = (title: string, body: string, action: string, confirm: string): Screen => ({
   kind: 'dialog',
@@ -179,7 +186,8 @@ export function mapPanel(m: Mission, run: Run): Panel {
       <header><h2 lang="en">${label.map}</h2>
         <div class="choice small" role="group" aria-label="Coverage"><button data-layer="ugv" lang="en">UGV Coverage</button><button data-layer="uav" lang="en">UAV Coverage</button></div>${closer}</header>
       <canvas class="fill" data-map></canvas>
-      <ul class="legend" lang="en"><li><i style="background:${t.signal}"></i>2+ Nodes</li><li><i style="background:#F0EDC0"></i>1 Node</li><li><i style="background:${t.air}"></i>SiK</li><li><i style="background:${t.loss}"></i>No Signal</li><li class="trail"><i class="line"></i>UGV Route</li><li class="trail"><i class="line dash"></i>UAV Route</li></ul>`,
+      <ul class="legend" lang="en"><li><i style="background:${t.signal}"></i>2+ Nodes</li><li><i style="background:#F0EDC0"></i>1 Node</li><li><i style="background:${t.air}"></i>SiK</li><li><i style="background:${t.loss}"></i>No Signal</li><li class="trail"><i class="line"></i>UGV Route</li><li class="trail"><i class="line dash"></i>UAV Route</li></ul>
+      ${m.freeRoam ? '<p class="panel-tip" lang="id">Hijau: cakupan 2+ sensor · Biru: SiK · Tutup peta untuk lanjut.</p>' : ''}`,
     mount: (root) => {
       const canvas = root.querySelector<HTMLCanvasElement>('[data-map]')!
       const layers = root.querySelectorAll<HTMLElement>('[data-layer]')
@@ -202,9 +210,9 @@ function metrics(s: Snapshot, tab: Tab): [string, string][] {
     const k = s.sik
     const flat = Math.hypot(s.ugv.x - s.uav.x, s.ugv.z - s.uav.z)
     return [
-      ['Link', k.receiving ? k.state : 'RECEIVER OFF'], ['Last Valid Frame', quantity(k.ageMs === null ? null : k.ageMs / 1000, 1, 's')],
+      ['Link', k.receiving ? k.state : 'RECEIVER OFF'], ['Distance 2D / 3D', `${quantity(k.distanceM === null ? null : flat, 0, '')} / ${quantity(k.distanceM, 0, 'm')}`],
       ['RSSI', quantity(k.rssiDbm, 1, 'dBm')], ['SNR', quantity(k.snrDb, 1, 'dB')], ['PDR', pct(k.pdrPct)], ['PLR', plr(k.pdrPct)],
-      ['Distance 2D / 3D', `${quantity(k.distanceM === null ? null : flat, 0, '')} / ${quantity(k.distanceM, 0, 'm')}`], ['Throughput', quantity(k.throughputBps, 0, 'bit/s')],
+      ['Last Valid Frame', quantity(k.ageMs === null ? null : k.ageMs / 1000, 1, 's')], ['Throughput', quantity(k.throughputBps, 0, 'bit/s')],
       ['IAT', quantity(k.iatMs, 0, 'ms')], ['IAT Variation', quantity(k.iatVariationMs, 0, 'ms')], ['Reports / Heartbeats', `${k.reportsRx} / ${k.heartbeatsRx}`], ['CRC-32 Errors', String(k.crcErrors)],
       ['UAV Status Reply', k.ack], ['Unique / Expected', `${k.uniqueRx} / ${k.expected}`],
     ]
@@ -220,8 +228,8 @@ function metrics(s: Snapshot, tab: Tab): [string, string][] {
   }
   const n = s.nodes.find((x) => x.id === tab)!
   return [
-    ['Link', n.link], ['Data', n.data], ['RSSI', quantity(n.rssiDbm, 1, 'dBm')], ['EMA', quantity(n.emaDbm, 1, 'dBm')], ['SNR', quantity(n.snrDb, 1, 'dB')],
-    ['PDR', pct(n.pdrPct)], ['PLR', plr(n.pdrPct)], ['Distance 3D', n.discovered ? quantity(n.distanceM, 0, 'm') : label.unavailable],
+    ['Link', n.link], ['Distance 3D', n.discovered ? quantity(n.distanceM, 0, 'm') : label.unavailable], ['RSSI', quantity(n.rssiDbm, 1, 'dBm')], ['SNR', quantity(n.snrDb, 1, 'dB')],
+    ['PDR', pct(n.pdrPct)], ['PLR', plr(n.pdrPct)], ['EMA', quantity(n.emaDbm, 1, 'dBm')], ['Data', n.data],
     ['Report Age', quantity(n.ageMs === null ? null : n.ageMs / 1000, 1, 's')], ['Sequence', n.report ? String(n.report.seq) : label.unavailable],
     ['Throughput', quantity(n.throughputBps, 0, 'bit/s')], ['IAT', quantity(n.iatMs, 0, 'ms')], ['IAT Variation', quantity(n.iatVariationMs, 0, 'ms')],
     ['Unique / Expected', `${n.uniqueRx} / ${n.expected}`], ['Duplicates', String(n.duplicates)], ['Zone', zoneName(s.zoneId)],
@@ -248,7 +256,7 @@ function drawSeries(canvas: HTMLCanvasElement, all: SeriesPoint[], tab: Tab, win
   const y = (dbm: number) => box.y1 - ((box.y1 - box.y0) * (Math.max(-110, Math.min(-30, dbm)) + 110)) / 80
   c.font = '12px "Inter Variable", sans-serif'
   c.fillStyle = t.muted
-  c.strokeStyle = 'rgb(198 208 200 / .2)'
+  c.strokeStyle = 'rgb(198 208 200 / .28)'
   c.lineWidth = 1
   c.textAlign = 'right'
   for (const v of [-40, -60, -80, -100]) {
@@ -282,33 +290,193 @@ function drawSeries(canvas: HTMLCanvasElement, all: SeriesPoint[], tab: Tab, win
 
 const LIVE_WINDOW_MS = 90_000
 
+function explainMetric(name: string, tab: Tab): string {
+  if (tab === 'base' && (name === 'RSSI' || name === 'SNR')) return desc.baseMetric
+  if (name.endsWith('at Basecamp')) return 'Nomor laporan terakhir di server dan jalur penerimaannya, lewat udara atau di pad.'
+  if (name.endsWith('on UAV')) return 'Nomor laporan di UAV. Bandingkan dengan nomor di posko untuk memeriksa pengiriman.'
+  const help: Record<string, string> = {
+    Link: 'Status sambungan saat ini. Terhubung belum menjamin setiap paket tiba.',
+    RSSI: 'Daya sinyal terima. −60 dBm lebih kuat dari −85 dBm. Bandingkan di balik gedung dan di jalan.',
+    SNR: 'Selisih daya sinyal dan derau dalam dB. Nilai tinggi berarti sinyal lebih mudah dibedakan.',
+    'Distance 3D': 'Jarak antar antena termasuk beda tinggi. Makin jauh, sinyal umumnya makin lemah.',
+    'Distance 2D / 3D': 'Jarak datar dan jarak antar antena. Naik bisa membuka jalur, tetapi menambah jarak.',
+    'Last Valid Frame': 'Waktu sejak bingkai valid terakhir tiba. Angka terus naik saat tautan terganggu.',
+    PDR: 'Persentase paket unik yang tiba. Jika 8 dari 10 paket diterima, PDR mencapai 80%.',
+    PLR: 'Persentase paket yang hilang. Jika PDR 80%, PLR 20%. Makin rendah makin baik.',
+    EMA: 'Rata-rata RSSI yang lebih menekankan sampel baru. Batas daya Wi-Fi Usable adalah −80 dBm.',
+    Data: 'Status laporan di UGV. STALE berarti pembaruan terlambat, salinan lama masih ada.',
+    'Report Age': 'Usia laporan sejak sensor membuatnya. Angka kecil berarti data masih baru.',
+    Sequence: 'Nomor urut paket dari sensor. Nomor baru menandai pembaruan.',
+    Throughput: 'Jumlah bit data yang diterima per detik. Dipengaruhi ukuran dan laju paket.',
+    IAT: 'Selang waktu antara dua paket yang diterima berurutan, dalam milidetik.',
+    'IAT Variation': 'Selisih mutlak dua IAT berurutan. Nilai besar menandakan jeda yang tidak merata.',
+    'Unique / Expected': 'Jumlah paket berbeda yang tiba dibandingkan jumlah yang diharapkan.',
+    Duplicates: 'Paket yang sudah pernah diterima. Salinan ganda tidak menambah jumlah paket unik.',
+    Zone: 'Gabungan sensor yang dapat digunakan UGV. Dua sensor sekaligus menandakan area tumpang tindih.',
+    'Reports / Heartbeats': 'Jumlah laporan dan pesan berkala dari UGV. Heartbeat menandai koneksi tanpa data sensor.',
+    'CRC-32 Errors': 'Bingkai yang gagal pemeriksaan integritas. Data rusak tidak dipakai.',
+    'UAV Status Reply': 'Balasan UAV kepada UGV. Balasan ini belum membuktikan laporan tiba di posko.',
+  }
+  return help[name]!
+}
+
 /** hop memilih tab awal. Tanpa hop, tab mengikuti kendaraan aktif. */
 function telemetryBody(run: Run, live: boolean, hop?: Hop): { tabs: string, body: string, mount: Panel['mount'] } {
   const s = run.snapshot()
   const start = hop ?? (s.active === 'uav' ? 'sik' : 'wifi')
-  let tab: Tab = start === 'wifi' ? s.nodes.find((n) => n.link === 'CONNECTED')?.id ?? 1 : start
+  const fallback = run.config.mission.freeRoam ? s.nodes.reduce((a, b) => a.distanceM < b.distanceM ? a : b).id : 1
+  let tab: Tab = start === 'wifi' ? s.nodes.find((n) => n.link === 'CONNECTED')?.id ?? fallback : start
   const tabs: [Tab, string][] = [[1, 'N1'], [2, 'N2'], [3, 'N3'], ['sik', 'SiK'], ['base', live ? 'Base' : label.basecamp]]
+  const compactMedia = () => matchMedia('(max-width: 1023px), (max-height: 600px)').matches
   return {
     tabs: `<div class="choice small tabs" role="group" aria-label="${label.links}">${tabs.map(([id, name]) => `<button data-tab="${id}" lang="en">${name}</button>`).join('')}</div>`,
     body: `<div class="telemetry">
-        <figure><figcaption><strong lang="en" id="hop-name"></strong> <span id="chart-note"></span></figcaption><canvas data-chart></canvas></figure>
-        <dl id="metrics" lang="en"></dl>
+        ${live ? '<div class="hop-bar"><strong lang="en" id="hop-name"></strong><span class="los-pill" lang="en" id="hop-los"></span></div>' : ''}
+        <figure>${live ? '<figcaption><span id="chart-note"></span></figcaption>' : '<figcaption><strong lang="en" id="hop-name"></strong> <span id="chart-note"></span></figcaption>'}<canvas data-chart></canvas></figure>
+        ${live ? `<div id="metrics" lang="en"></div>
+          <div class="metric-tabs" role="tablist" aria-label="Metric groups" lang="en"></div>
+          <p class="panel-tip" lang="id" data-tip></p>` : '<dl id="metrics" lang="en"></dl>'}
       </div>`,
     mount: (root) => {
       const chart = root.querySelector<HTMLCanvasElement>('[data-chart]')!
       const list = root.querySelector<HTMLElement>('#metrics')!
+      const catBar = root.querySelector<HTMLElement>('.metric-tabs')
+      const tipEl = root.querySelector<HTMLElement>('[data-tip]')
+      const losEl = root.querySelector<HTMLElement>('#hop-los')
       let shown = ''
+      let catKey = ''
+      let page = 0
+      let detail = ''
+      let graph = false
+      const categoriesFor = (tId: Tab) =>
+        tId === 'base' ? ['Link', 'Delivery', 'On UAV'] : ['Signal', 'Quality', 'Traffic', tId === 'sik' ? 'Reply' : 'Packets']
+
       const paint = () => {
+        if (live && graph && (!compactMedia() || tab === 'base')) graph = false
+        if (live) list.parentElement!.classList.toggle('graph-only', graph)
         root.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === String(tab))))
-        root.querySelector('#hop-name')!.textContent = tab === 'sik' ? `${HOP_NAME.sik} ${HOP_BAND.sik}, RSSI in dBm` : tab === 'base' ? `${HOP_NAME.base} ${HOP_BAND.base}` : `${HOP_NAME.wifi} ${HOP_BAND.wifi}, N${tab} ${NODE_NAME[tab]}, RSSI in dBm`
+        const hopTitle = tab === 'sik'
+          ? (live ? `${HOP_NAME.sik} ${HOP_BAND.sik}` : `${HOP_NAME.sik} ${HOP_BAND.sik}, RSSI in dBm`)
+          : tab === 'base'
+            ? `${HOP_NAME.base} ${HOP_BAND.base}`
+            : (live ? `${HOP_NAME.wifi} ${HOP_BAND.wifi} · N${tab} ${NODE_NAME[tab]}` : `${HOP_NAME.wifi} ${HOP_BAND.wifi}, N${tab} ${NODE_NAME[tab]}, RSSI in dBm`)
+        root.querySelector('#hop-name')!.textContent = hopTitle
         chart.hidden = false
-        const drawn = drawSeries(chart, run.log.series, tab, live ? LIVE_WINDOW_MS : Infinity)
+        const drawn = chart.clientWidth > 0 && drawSeries(chart, run.log.series, tab, live ? LIVE_WINDOW_MS : Infinity)
         chart.hidden = !drawn
-        root.querySelector('#chart-note')!.textContent = drawn ? (live ? '' : desc.chartGap) : tab === 'base' ? desc.baseMetric : desc.noData
-        const html = metrics(run.snapshot(), tab).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')
-        if (html !== shown) list.innerHTML = shown = html
+        root.querySelector('#chart-note')!.textContent = drawn ? (live ? 'RSSI (dBm)' : desc.chartGap) : tab === 'base' ? desc.baseMetric : desc.noData
+        const current = run.snapshot()
+        const rows = metrics(current, tab)
+
+        if (live && losEl) {
+          let losText = 'LOS Clear'
+          let tone: 'good' | 'warn' | 'off' | 'plain' = 'plain'
+          if (tab === 'base') {
+            const why = { ON_PAD: 'UAV on Pad', OUTAGE: 'Outage', OUT_OF_RANGE: 'Out of Range', OBSTRUCTED: 'Obstructed' }
+            losText = current.base.up ? 'Connected' : why[current.base.reason!]
+            tone = current.base.up ? 'good' : current.base.reason === 'ON_PAD' ? 'off' : 'warn'
+          } else if (tab === 'sik') {
+            const obs = obstructionLabel(run.config.mission, current.sik.obstacleIds)
+            if (!current.sik.receiving) { losText = 'UAV on Pad'; tone = 'off' }
+            else if (obs) { losText = `Blocked · ${obs}`; tone = 'warn' }
+            else { losText = 'LOS Clear'; tone = current.sik.state === 'CONNECTED' ? 'good' : 'plain' }
+          } else {
+            const node = current.nodes[tab - 1]!
+            const obs = obstructionLabel(run.config.mission, node.obstacleIds)
+            if (obs) { losText = `Blocked · ${obs}`; tone = 'warn' }
+            else { losText = 'LOS Clear'; tone = node.link === 'CONNECTED' ? 'good' : 'plain' }
+          }
+          if (losEl.textContent !== losText) losEl.textContent = losText
+          losEl.dataset.tone = tone
+        }
+
+        if (!live) {
+          list.innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')
+          return
+        }
+
+        const names = categoriesFor(tab)
+        if (page >= names.length) page = 0
+        if (catBar) {
+          const nextCatKey = `${tab}/${names.join(',')}`
+          if (nextCatKey !== catKey) {
+            catKey = nextCatKey
+            catBar.innerHTML = names.map((name, i) => `<button type="button" role="tab" data-cat="${i}">${name}</button>`).join('')
+              + (tab !== 'base' ? `<button type="button" role="tab" data-cat="graph" class="graph-tab">Graph</button>` : '')
+          }
+          catBar.querySelectorAll<HTMLElement>('[data-cat]').forEach((b) => {
+            const isGraph = b.dataset.cat === 'graph'
+            const active = isGraph ? graph : (!graph && Number(b.dataset.cat) === page)
+            b.setAttribute('aria-selected', String(active))
+            b.setAttribute('aria-pressed', String(active))
+          })
+        }
+
+        const group = rows.slice(page * 4, page * 4 + 4)
+        const key = [tab, page, detail].join('/')
+        if (key !== shown) {
+          shown = key
+          list.innerHTML = detail
+            ? `<button type="button" data-detail><span class="detail-head">${icons.back}<span class="detail-name">${detail}</span><b></b></span><span class="detail-body" lang="id">${explainMetric(detail, tab)}</span></button>`
+            : group.map(([name]) => `<button type="button" data-metric="${name}"><span>${name}</span><b></b></button>`).join('')
+        }
+        if (detail === 'Link' && tab !== 'base') {
+          const link = tab === 'sik' ? current.sik : current.nodes[tab - 1]!
+          const obstacle = obstruction(run.config.mission, link.obstacleIds)
+          const message = tab === 'sik' && !current.sik.receiving
+            ? 'Penerima SiK aktif saat UAV terbang. Terbangkan UAV untuk memeriksa jalur.'
+            : obstacle
+              ? `${obstacle} meredam sinyal. ${tab === 'sik' ? 'Naikkan UAV atau geser posisi lalu bandingkan RSSI.' : 'Geser UGV ke sisi terbuka dan bandingkan RSSI.'}`
+              : `Jalur pandang terbuka. Makin jauh dari ${tab === 'sik' ? 'UGV' : 'sensor'}, daya sinyal umumnya makin rendah.`
+          const explanation = list.querySelector<HTMLElement>('[data-detail] .detail-body')!
+          if (explanation.textContent !== message) explanation.textContent = message
+        }
+        list.querySelectorAll('button').forEach((button, i) => {
+          const valueEl = button.querySelector('b')!
+          const value = detail ? group.find(([name]) => name === detail)![1] : group[i]![1]
+          valueEl.textContent = value
+          valueEl.dataset.na = String(value === label.unavailable)
+        })
+        if (tipEl) {
+          const obs = tab === 'base' ? null : obstruction(run.config.mission, (tab === 'sik' ? current.sik : current.nodes[tab - 1]!).obstacleIds)
+          const tip = detail
+            ? 'Ketuk kartu untuk kembali ke metrik.'
+            : graph
+              ? 'Garis putus menandakan sinyal tidak terukur.'
+              : obs
+                ? `${obs} terdeteksi. Ketuk Link atau RSSI untuk detail.`
+                : 'Ketuk metrik untuk melihat artinya.'
+          if (tipEl.textContent !== tip) tipEl.textContent = tip
+        }
       }
-      root.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.tab!; tab = id === 'sik' || id === 'base' ? id : (Number(id) as NodeId); paint() }))
+      if (live) {
+        catBar?.addEventListener('click', (e) => {
+          const b = (e.target as Element).closest<HTMLElement>('[data-cat]')
+          if (!b) return
+          detail = ''
+          if (b.dataset.cat === 'graph') {
+            graph = true
+          } else {
+            graph = false
+            page = Number(b.dataset.cat)
+          }
+          paint()
+        })
+        list.onclick = (e) => {
+          const b = (e.target as Element).closest('button')
+          if (!b) return
+          detail = b.dataset.metric ?? ''
+          paint()
+        }
+      }
+      root.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.dataset.tab!
+        tab = id === 'sik' || id === 'base' ? id : (Number(id) as NodeId)
+        detail = ''
+        page = 0
+        if (tab === 'base') graph = false
+        paint()
+      }))
       return paint
     },
   }
@@ -380,38 +548,24 @@ export function reportScreen({ run, mission, newBest, data, hasNext }: ReportInf
   }
 }
 
-export function trainingScreen(touch: boolean): Screen {
+export function trainingScreen(aircraft: UavType): Screen {
   return {
     kind: 'side', title: 'Training',
     html: `${heading('First Signal', 'back')}
-      <p class="lead">Setelah gempa, tim di posko kehilangan kontak dengan desa. Bantu mereka menerima satu laporan sensor dalam lima menit.</p>
+      <p class="range-label" lang="en">FREE ROAM · 1 km²</p>
+      <p class="lead">Jelajahi pesisir tanpa batas waktu atau energi. Kirim laporan ke posko dan terus terbang setelah data tiba.</p>
       <ol class="signal-path">
-        <li>${icons.ugv}<div><strong>01 · Wi-Fi</strong><p>${touch ? 'Geser joystick' : 'Gunakan W, A, S, D'} untuk membawa UGV ke sekolah. Begitu dekat, sensor N1 mengirim data kondisi bangunan.</p></div></li>
-        <li>${icons.multirotor}<div><strong>02 · SiK</strong><p>Saat muncul ON UGV, ${touch ? 'ketuk UAV lalu Take Off' : 'tekan V lalu F'}. Drone akan mengambil salinan lewat radio.</p></div></li>
-        <li>${icons.check}<div><strong>03 · Basecamp</strong><p>Biarkan drone di udara dekat posko. Jika jalur terputus, kembali ke landasan dan mendarat untuk menyerahkan data.</p></div></li>
+        <li>${icons.chart}<div><strong>Map &amp; Link Telemetry</strong><p>Buka peta dan grafik. Ketuk metrik untuk membaca artinya.</p></div></li>
+        <li>${icons.ugv}<div><strong>Wi-Fi</strong><p>Dekati klinik dengan UGV. Bandingkan daya di balik pohon dan di jalan terbuka.</p></div></li>
+        <li>${icons.multirotor}<div><strong>SiK &amp; Basecamp</strong><p>Terbangkan UAV ke UGV, ubah ketinggian, lalu bawa data ke posko.</p></div></li>
       </ol>
+      <div class="choice small" role="group" aria-label="Aircraft">${(['multirotor', 'fixedwing'] as const).map(u => `<button data-action="aircraft" data-arg="${u}" aria-pressed="${aircraft === u}" lang="en">${icons[u]}${UAV_NAME[u]}</button>`).join('')}</div>
       <nav class="menu">${button('practice', 'Start Training', 'primary big')}${button('guide', 'Field Guide')}</nav>
-      <p class="fine">Latihan bebas diulang tanpa mengubah skor. ${label.source}</p>`,
+      <p class="fine">${label.source} · Progres ada di Field Guide.</p>`,
   }
 }
 
-export function lessonScreen(run: Run, step: 'retry' | 'quiz' | 'again' | 'correct'): Screen {
-  const receipt = run.ledger[0]
-  const title = step === 'retry' ? 'Signal Lost' : step === 'correct' ? 'Training Complete' : 'Signal Received'
-  const choices = step === 'quiz' || step === 'again'
-  return {
-    kind: 'dialog', title,
-    html: `<h1 lang="en">${title}</h1>
-      ${receipt ? `<p class="receipt" lang="en">N${receipt.report.nodeId} → UGV → UAV → ${receipt.path === 'LOCAL' ? 'Pad' : 'Basecamp'}<br>Packet #${receipt.report.seq} · ${quantity(receipt.ingestMs - receipt.report.sampledMs, 0, 'ms')}</p>` : ''}
-      ${choices ? `<p role="status">${step === 'again' ? 'CACHED berarti salinan masih ada di UGV. Posko belum tentu menerimanya. Coba lagi.' : 'Satu laporan tiba di posko. Apa bukti tim penyelamat sudah menerima data?'}</p>
-        <div class="pair">${button('answer', 'CACHED', '', 'cache')}${button('answer', 'DELIVERED', '', 'server')}</div>`
-      : step === 'retry' ? '<p>Laporan belum sampai. Coba berhenti begitu ON UGV muncul, lalu terbangkan UAV di atas posko.</p>'
-      : '<p>Benar! DELIVERED berarti server sudah mencatat laporan. ACK adalah balasan yang mengonfirmasi penerimaan. Selanjutnya, hubungkan tiga sensor di First Contact.</p>'}
-      <nav class="menu">${choices ? '' : button(step === 'retry' ? 'practice' : 'campaign', step === 'retry' ? 'Retry' : 'First Contact', 'primary')}${button('title', 'Main Menu')}</nav>`,
-  }
-}
-
-export function guideScreen(uav: UavType, touch: boolean): Screen {
+export function guideScreen(uav: UavType, touch: boolean, checklist?: string): Screen {
   const entries = [
     ['Nodes · SHM / Stability / Victim', 'Node adalah titik sensor. N1 memantau kesehatan struktur bangunan (Structural Health Monitoring), N2 kestabilan lereng, N3 tanda keberadaan korban. Penanda awal menunjukkan area pencarian.'],
     ['Hop 1 · Wi-Fi / UDP', 'Satu hop adalah satu tahap perjalanan data. Sensor menyiarkan paket lewat Wi-Fi 2,4 GHz. UDP tidak menjamin paket tiba. Dekati sensor dengan kendaraan darat tanpa awak (UGV) dan tunggu ON UGV.'],
@@ -419,14 +573,17 @@ export function guideScreen(uav: UavType, touch: boolean): Screen {
     ['Hop 2 · SiK / Heartbeat', 'Radio SiK 433 MHz meneruskan data ke pesawat tanpa awak (UAV). Heartbeat adalah pesan berkala untuk memantau sambungan. Connected belum menjamin laporan sudah ikut terkirim. Cari ON UAV.'],
     ['Hop 3 · Basecamp / ACK', 'UAV mengirim ke server posko. ACK (acknowledgement) adalah balasan penerimaan. Pending ACK berarti masih menunggu balasan. Jika jalur mati, mendarat di pad dan tunggu dua detik. Hop ini berbasis skenario, sehingga daya radio ditampilkan N/A.'],
     ['Telemetry · RSSI / SNR / LOS', 'RSSI menunjukkan daya sinyal terima. −60 dBm lebih kuat daripada −85 dBm. SNR membandingkan sinyal dengan derau dalam dB. Makin tinggi, makin jelas. LOS berarti jalur pandang bebas. Coba naik melewati atap, lalu bandingkan sinyal SiK.'],
+    ['Field Test · Wi-Fi', 'Bawa UGV menuju N3 di klinik. Amati RSSI saat melewati pepohonan dan saat keluar dari balik dinding. Bandingkan pada jarak serupa. Makin jauh dari sensor, umumnya daya makin rendah. N/A berarti belum ada pengukuran, bukan daya nol.'],
+    ['Field Test · SiK', 'Parkir UGV di barat klinik. Terbangkan multirotor ke timur klinik pada 12 m, lalu naik ke 60 m. Bandingkan RSSI dan SNR. Atap bisa menghalangi jalur rendah. Setelah jalur terbuka, naik lebih tinggi menambah jarak 3D. SiK menghubungkan UAV dengan UGV, bukan langsung dengan sensor.'],
     ['PDR / Latency / Jitter', 'PDR adalah persentase paket yang diterima dari yang dikirim. Jika 8 dari 10 tiba, PDR 80%. Latency mengukur waktu tempuh, jitter menunjukkan variasi waktu tunda. Perhatikan juga usia laporan sejak dibuat.'],
     ['Boost / Recover / Loiter', 'Boost mempercepat kendaraan dan menguras energi. Gunakan Recover saat tersangkut. Pada misi Fixed-wing, Loiter membuat pesawat berputar sambil menjaga sambungan. Gunakan Approach di dekat posko untuk memulai pendekatan.'],
   ]
   return {
     kind: 'side', title: 'Field Guide',
     html: `${heading('Field Guide', 'back')}<div class="manual">
-      <details open><summary lang="en">Controls</summary>${controlsHelp(uav, touch)}
-        <p>Ketuk minimap untuk membuka peta, ikon lapisan untuk mengganti overlay, atau grafik untuk Telemetry. Kendaraan tetap bergerak saat panel terbuka.</p></details>
+      ${checklist ? `<details open><summary lang="en">Flight Log</summary><ul class="flight-log">${checklist}</ul></details>` : ''}
+      <details ${checklist ? '' : 'open'}><summary lang="en">Controls</summary>${controlsHelp(uav, touch)}
+        <p>Ketuk minimap untuk membuka peta, ikon lapisan untuk mengganti overlay, atau grafik untuk Telemetry. Kendaraan tetap bergerak saat panel terbuka. Tekan H atau ketuk panah di panel misi untuk menyembunyikan rincian dan petunjuk.</p></details>
       ${entries.map(([name, body]) => `<details><summary lang="en">${name}</summary><p>${body}</p></details>`).join('')}
       </div><p class="fine">${label.source} · ${desc.source}</p>`,
   }

@@ -1,6 +1,8 @@
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import './ui/style.css'
+import { training as trainingMission } from '../content/training'
+import { TrainingLog } from './ui/training'
 import { missions, profiles } from '../content/missions'
 import { AudioEngine, measurePeak } from './audio/engine'
 import { FixedStepper } from './core/clock'
@@ -15,7 +17,7 @@ import { icons } from './ui/icons'
 import { PlayerInput, type Press } from './ui/input'
 import { LivePanel, type PanelKind } from './ui/panel'
 import { UGV_SHARE, drawPlan, placeLabels, planPoints, planStop } from './ui/plan'
-import { aboutScreen, guideScreen, lessonScreen, trainingScreen, briefingScreen, confirmScreen, controlsHelp, mapPanel, pauseScreen, reportScreen, selectScreen, settingsScreen, telemetryPanel, telemetryScreen, titleScreen, type Screen } from './ui/screens'
+import { aboutScreen, guideScreen, trainingScreen, briefingScreen, confirmScreen, controlsHelp, mapPanel, pauseScreen, reportScreen, selectScreen, settingsScreen, telemetryPanel, telemetryScreen, titleScreen, type Screen } from './ui/screens'
 import { focusHop } from './ui/status'
 import { UAV_NAME, desc, label } from './ui/strings'
 import { applyTheme } from './ui/theme'
@@ -71,7 +73,8 @@ async function start(): Promise<void> {
   let cursor = 0
   let last: HintContext['last'] = {}
   let movedM = 0
-  let training = false
+  let training: TrainingLog | null = null
+  let aircraft: UavType = 'multirotor'
   let newBest = false
   let endsAt = 0
   const stepper = new FixedStepper()
@@ -112,7 +115,7 @@ async function start(): Promise<void> {
   let demo: { path: Point[], next: number } | null = null
 
   function startDemo(): void {
-    training = false
+    training = null
     if (demo) return
     mission = missions[0]!
     prepareRun('multirotor') // pilihan UAV pemain untuk misi lain tidak berubah
@@ -188,6 +191,7 @@ async function start(): Promise<void> {
     planCanvas.hidden = name !== 'briefing'
     sheet.dataset.kind = screen.kind
     sheet.dataset.name = name
+    root.dataset.sheet = name
     sheet.setAttribute('role', 'dialog')
     sheet.setAttribute('aria-modal', 'true')
     sheet.setAttribute('aria-label', screen.title)
@@ -206,6 +210,7 @@ async function start(): Promise<void> {
 
   function hideSheet(): void {
     sheet.hidden = shade.hidden = planCanvas.hidden = true
+    delete root.dataset.sheet
     plan = null
     sheet.innerHTML = ''
     build = null
@@ -231,7 +236,7 @@ async function start(): Promise<void> {
     } else {
       const free = freeArea()
       // Potret: kendaraan sedikit di bawah tengah agar tidak tertimpa petunjuk dan penanda di atas.
-      view.setInsets({ ...free, top: free.top + (innerHeight > innerWidth ? 64 : 0) })
+      view.setInsets({ ...free, top: free.top + (innerHeight > innerWidth && !panel.kind ? 64 : 0) })
     }
   }
 
@@ -243,7 +248,7 @@ async function start(): Promise<void> {
   }
 
   function showBriefing(id: string): void {
-    training = false
+    training = null
     if (!isUnlocked(missions, data, id)) return
     mission = missions.find((m) => m.id === id)!
     if (!mission.uavOptions.includes(uav)) uav = mission.uavOptions[0]!
@@ -264,7 +269,7 @@ async function start(): Promise<void> {
   }
   function showTraining(): void {
     backTo = showTitle
-    show('training', () => trainingScreen(input.touch))
+    show('training', () => trainingScreen(aircraft))
   }
   const showSettings = () => {
     const back = mode === 'paused' ? showPause : showTitle
@@ -272,7 +277,7 @@ async function start(): Promise<void> {
     show('settings', () => settingsScreen(settings))
   }
   let pauseReason: PauseReason = 'manual'
-  const showPause = () => show('pause', () => pauseScreen(mission, PAUSE_TEXT[pauseReason]))
+  const showPause = () => show('pause', () => pauseScreen(mission, PAUSE_TEXT[pauseReason], uav))
   const showReport = () => show('report', () => reportScreen({ run, mission, newBest, data, hasNext: nextMission() !== undefined }))
   const nextMission = () => missions[missions.indexOf(mission) + 1]
 
@@ -280,10 +285,12 @@ async function start(): Promise<void> {
   function deploy(): void {
     prepareRun()
     overlay = 'Normal'
-    hud.start(mission, uav, training)
+    training = mission.freeRoam ? new TrainingLog() : null
+    hud.start(mission, uav, !!training)
     hud.setOverlay(overlay)
     audio?.startRun()
     play()
+    warmup = true
   }
 
   function play(): void {
@@ -315,13 +322,6 @@ async function start(): Promise<void> {
     play()
   }
 
-  function endTraining(): void {
-    panel.close()
-    halt()
-    mode = 'report'
-    show('lesson', () => lessonScreen(run, run.ledger.length ? 'quiz' : 'retry'))
-  }
-
   function finish(): void {
     panel.close()
     input.clear()
@@ -339,6 +339,7 @@ async function start(): Promise<void> {
   function togglePanel(kind: PanelKind, hop?: Hop): void {
     if (mode !== 'playing') return
     if (panel.kind === kind && !hop) return panel.close()
+    training?.done.add(kind)
     panel.open(kind, kind === 'map' ? mapPanel(mission, run) : telemetryPanel(run, hop))
   }
 
@@ -355,10 +356,24 @@ async function start(): Promise<void> {
         overlay = OVERLAYS[(OVERLAYS.indexOf(overlay) + 1) % OVERLAYS.length]!
         hud.setOverlay(overlay)
         break
+      case 'fold': hud.fold(); layout(); break
       case 'pause': pause('manual'); break
       case 'map': case 'telemetry': togglePanel(p); break
       case 'close': if (panel.kind) panel.close(); else pause('manual')
     }
+  }
+
+  function swapTrainingUav(next: UavType): void {
+    if (!training || !run.config.mission.freeRoam || next === uav) return
+    if (!run.swapUav(next)) return
+    uav = aircraft = next
+    previous = run.poses()
+    view.setUav(next)
+    hud.setUav(next)
+    input.clear()
+    hud.update(run.snapshot(), selectHint(run.snapshot(), { mission, training, panel: panel.kind, tutorial: settings.tutorial, touch: input.touch, last, movedM }), training.progress)
+    hud.announce(`Switched to ${UAV_NAME[next]}`)
+    sheet.querySelectorAll<HTMLElement>('[data-action="swap-uav"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arg === next)))
   }
 
   const input = new PlayerInput({
@@ -368,25 +383,28 @@ async function start(): Promise<void> {
     onPress: press,
   })
   hud.bind({
-    pause: () => press('pause'), map: () => press('map'), telemetry: () => press('telemetry'), link: () => togglePanel('telemetry', focusHop(run.snapshot())), overlay: () => press('overlay'),
+    fold: () => press('fold'), pause: () => press('pause'), map: () => press('map'), telemetry: () => press('telemetry'), link: () => togglePanel('telemetry', focusHop(run.snapshot())), overlay: () => press('overlay'),
     context: () => press('context'), loiter: () => press('loiter'),
     pick: (v) => { if (run.snapshot().active !== v) press('switch') },
+    swapUav: () => swapTrainingUav(uav === 'multirotor' ? 'fixedwing' : 'multirotor'),
   })
 
   const actions: Record<string, (arg: string) => void> = {
     training: showTraining,
+    aircraft: (arg) => {
+      aircraft = arg as UavType
+      sheet.querySelectorAll<HTMLElement>('[data-action="aircraft"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.arg === arg)))
+    },
+    'swap-uav': (arg) => swapTrainingUav(arg as UavType),
     practice: () => {
-      mission = missions[0]!
-      uav = 'multirotor'
-      training = true
+      mission = trainingMission
+      uav = aircraft
       deploy()
     },
     guide: () => {
       backTo = mode === 'paused' ? showPause : showTraining
-      show('guide', () => guideScreen(mode === 'paused' ? uav : 'multirotor', input.touch))
+      show('guide', () => guideScreen(mode === 'paused' ? uav : aircraft, input.touch, training?.checklist()))
     },
-    answer: (arg) => show('lesson', () => lessonScreen(run, arg === 'server' ? 'correct' : 'again')),
-    campaign: () => showBriefing(missions[0]!.id),
     start: () => showBriefing((upNext() ?? missions[0]!).id),
     title: showTitle,
     select: showSelect,
@@ -411,7 +429,7 @@ async function start(): Promise<void> {
     retry: deploy,
     next: () => showBriefing(nextMission()!.id),
     'ask-exit': () => { backTo = showPause; show('confirm', () => confirmScreen(label.exit, desc.exitConfirm, 'exit', label.exit)) },
-    exit: showSelect,
+    exit: () => training ? showTitle() : showSelect(),
     'ask-reset': () => { const again = showSettings; backTo = () => again(); show('confirm', () => confirmScreen(label.reset, desc.resetConfirm, 'reset', label.reset)) },
     reset: () => {
       void store.resetProgress()
@@ -509,8 +527,9 @@ async function start(): Promise<void> {
 
   /** Potret dan lanskap sama-sama dapat dimainkan, sehingga rotasi hanya menata ulang layar. */
   function layout(): void {
-    root.style.setProperty('--below', `${document.querySelector('.mission')!.getBoundingClientRect().bottom}px`)
     root.toggleAttribute('data-panel', panel.kind !== null)
+    hud.setPanel(panel.kind)
+    root.style.setProperty('--below', `${document.querySelector('.mission')!.getBoundingClientRect().bottom}px`)
     const box = panel.el.getBoundingClientRect()
     root.style.setProperty('--panel-w', `${innerWidth > innerHeight && panel.kind ? innerWidth - box.left : 0}px`)
     root.style.setProperty('--panel-b', `${box.bottom}px`)
@@ -520,6 +539,7 @@ async function start(): Promise<void> {
 
   // ---------- Bingkai ----------
   let lastFrame: number | null = null
+  let warmup = false
   let hudDue = 0
 
   /** heard false dipakai latar menu, yang tidak berbunyi. */
@@ -530,13 +550,14 @@ async function start(): Promise<void> {
       view.onEvent(e)
       if (heard) audio?.onEvent(e)
     }
+    if (training && cursor > 2048) { run.events.splice(0, cursor); cursor = 0 }
   }
 
   function frame(now: number): void {
     requestAnimationFrame(frame)
     const dt = lastFrame === null ? 0 : now - lastFrame
     lastFrame = now
-    if (mode === 'playing') {
+    if (mode === 'playing' && !warmup) {
       const ticks = stepper.advance(dt)
       if (ticks === 'stall') pause('stall')
       else for (let i = 0; i < ticks; i++) {
@@ -546,8 +567,7 @@ async function start(): Promise<void> {
         movedM += Math.hypot(ugv.x - previous.ugv.x, ugv.z - previous.ugv.z)
       }
       consumeEvents()
-      if (training && (run.ledger.length || run.outcome.status !== 'RUNNING')) endTraining()
-      else if (run.outcome.status !== 'RUNNING') finish()
+      if (run.outcome.status !== 'RUNNING') finish()
     }
     if (mode === 'menu') driveDemo(dt)
     const s = run.snapshot()
@@ -562,6 +582,7 @@ async function start(): Promise<void> {
         : { ...ahead(s.ugv), shot: 'title' },
     })
     audio?.update(active ? s : null)
+    if (warmup) { warmup = false; lastFrame = null }
     audio?.schedule()
     paintPlan(now)
     if (mode === 'menu') return
@@ -569,7 +590,8 @@ async function start(): Promise<void> {
     hud.updateMarkers(s, (p, h) => view.project(p, h), safeArea())
     if (now >= hudDue) {
       hudDue = now + HUD_PERIOD_MS
-      hud.update(s, mode === 'playing' ? selectHint(s, { mission, training, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null)
+      if (mode === 'playing') training?.update(s, mission)
+      hud.update(s, mode === 'playing' ? selectHint(s, { mission, training, panel: panel.kind, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null, training?.progress)
       layout()
     }
     panel.update(now)
@@ -593,14 +615,17 @@ async function start(): Promise<void> {
   function safeArea(): DOMRect {
     const free = freeArea()
     const portrait = innerHeight > innerWidth
-    // Tombol keyboard dapat naik di atas dek. Penanda berhenti sebelum tombol,
+    // Tombol keyboard dapat naik di atas dek. Penanda berhenti sebelum tombol dan dek,
     // tanpa menggeser kamera setiap kali aksi tersedia.
     const actions = document.querySelector('.actions')!.getBoundingClientRect()
-    const floor = !input.touch && actions.height ? actions.top - 22 : innerHeight
+    const deck = document.querySelector('.deck')!.getBoundingClientRect()
+    const deckFloor = deck.height ? deck.top - 32 : innerHeight
+    const floor = !input.touch && actions.height ? Math.min(actions.top - 22, deckFloor) : deckFloor
     if (panel.kind) {
       const hint = document.getElementById('hint')!
       const [x, y] = [free.left + 30, Math.max(free.top + 40, hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 20)]
-      return new DOMRect(x, y, Math.max(60, innerWidth - free.right - 30 - x), Math.max(0, Math.min(floor, innerHeight - free.bottom - 30) - y))
+      const bottom = Math.min(floor, innerHeight - free.bottom - 30)
+      return new DOMRect(x, y, Math.max(60, innerWidth - free.right - 30 - x), Math.max(0, bottom - y))
     }
     const side = portrait ? 26 : Math.min(innerWidth * 0.3, 380)
     const hint = document.getElementById('hint')!

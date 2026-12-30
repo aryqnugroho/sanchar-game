@@ -47,6 +47,8 @@ export type BadgeRule =
 export interface Mission {
   id: string
   title: string
+  /** Latihan tanpa skor, pengurasan baterai, atau akhir otomatis. */
+  freeRoam?: boolean
   level: Level
   seed: number
   uavOptions: UavType[]

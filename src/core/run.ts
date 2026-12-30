@@ -84,6 +84,7 @@ export class Run {
   recoveries = 0
 
   private pending: Command[] = []
+  private nextOrder = 0
   private input: ControlInput = IDLE_INPUT
   private active: VehicleId = 'ugv'
   private ugv: UgvState
@@ -128,8 +129,8 @@ export class Run {
 
   /** Tanpa argumen tick, perintah berlaku pada tick berikutnya. */
   enqueue(action: Action, tick = this.tick): void {
-    const command = { tick: Math.max(tick, this.tick), order: this.recording.length, action: structuredClone(action) }
-    this.recording.push(command)
+    const command = { tick: Math.max(tick, this.tick), order: this.nextOrder++, action: structuredClone(action) }
+    if (!this.config.mission.freeRoam) this.recording.push(command)
     this.pending.push(command)
     this.pending.sort((a, b) => a.tick - b.tick || a.order - b.order)
   }
@@ -151,7 +152,7 @@ export class Run {
     if (uav.phase !== 'DOWN') this.base.step(this.tick, now, uavAntenna, airborne, landed)
 
     if (this.tick % 30 === 0) this.record(now)
-    this.settle(now)
+    if (!this.config.mission.freeRoam) this.settle(now)
     this.tick++
   }
 
@@ -172,6 +173,9 @@ export class Run {
           if (uav.phase === 'LOITER') { uav.phase = 'FLY'; uav.orbit = null } else this.loiter()
         }
         break
+      case 'swapUav':
+        this.swapUav(action.uav)
+        break
       case 'context':
         switch (this.context()) {
           case 'TAKE_OFF':
@@ -191,6 +195,15 @@ export class Run {
           case null:
         }
     }
+  }
+
+  /** Mengganti jenis UAV khusus mode freeRoam. UAV baru mulai aman di pad tanpa mengubah UGV maupun data. */
+  swapUav(next: UavType): boolean {
+    if (!this.config.mission.freeRoam || this.uav.type === next || !this.config.mission.uavOptions.includes(next)) return false
+    this.uav = createUav(next, this.config.mission.level)
+    if (this.active === 'uav') this.input = IDLE_INPUT
+    this.emit('SWITCH', { reason: next })
+    return true
   }
 
   private loiter(): void {
@@ -214,6 +227,7 @@ export class Run {
     const before = ugv.energy
     const input = this.active === 'ugv' ? this.input : { ...IDLE_INPUT, brake: true }
     const hitId = stepUgv(ugv, input, TICK_S, ground, this.mover)
+    if (this.config.mission.freeRoam) ugv.energy = before
     this.checkEnergy('UGV', before, ugv.energy)
     // Satu tabrakan saat kontak dimulai, lalu 2 detik setelah kontak berakhir (GDD §6).
     if (hitId && !this.contactId && now - this.contactEndedMs >= COLLISION_COOLDOWN_MS) {
@@ -266,6 +280,7 @@ export class Run {
     const before = uav.energy
     const wasBlocked = uav.blockedId
     const landed = stepUav(uav, this.active === 'uav' ? this.input : IDLE_INPUT, TICK_S, { level: this.config.mission.level, airspace: this.airspace })
+    if (this.config.mission.freeRoam) uav.energy = before
     this.checkEnergy('UAV', before, uav.energy)
     if (uav.blockedId && !wasBlocked) this.emit('COLLISION', { txId: 'UAV', reason: `avoid:${uav.blockedId}` })
     if (landed) this.emit('LANDED')
@@ -284,6 +299,11 @@ export class Run {
 
   private record(now: number): void {
     const { ugv, uav, log } = this
+    // Latihan tidak diekspor. Simpan 10–11 menit jejak, tanpa membuang sel cakupan.
+    if (this.config.mission.freeRoam && log.series.length >= 660) {
+      log.series.splice(0, 60)
+      log.track.splice(0, 120)
+    }
     const nodes = this.wifi.snapshot()
     const sik = this.sik.snapshot()
     const usable = nodes.filter((n) => n.usable)
@@ -345,7 +365,7 @@ export class Run {
   /** Perkiraan energi untuk kembali ke pad pada kecepatan jelajah, dengan cadangan 20%. */
   private returnCost(): number | null {
     const { uav, config: { mission: { level: { basecamp } } } } = this
-    if (!isAirborne(uav)) return null
+    if (!isAirborne(uav) || this.config.mission.freeRoam) return null
     const d = Math.hypot(uav.x - basecamp.x, uav.z - basecamp.z)
     const [cruise, idle, perV] = uav.type === 'multirotor' ? [MULTIROTOR.cruise, 0.16, 0.004] : [FIXEDWING.cruise, 0.08, 0.002]
     return (d / cruise) * (idle + perV * cruise) * 1.2

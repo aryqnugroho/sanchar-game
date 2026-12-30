@@ -24,6 +24,8 @@ const markup = `
     <header>
       <span id="time" class="time" title="${label.simTime}"></span>
       <h2 id="mission-title"></h2>
+      <span id="mission-progress" class="progress" hidden></span>
+      <button id="fold" aria-controls="tracks extras" aria-expanded="true" aria-label="Collapse objectives" title="Toggle objectives (H)"></button>
     </header>
     <ol id="tracks">${NODE_IDS.map((id) => `<li id="track-${id}"><span class="node">N${id}<i class="won" title="${label.goalDone}" hidden>${icons.check}</i></span><span class="name">${NODE_NAME[id]}</span>${railMarkup}<span class="state"></span><span class="packet" hidden></span></li>`).join('')}</ol>
     <ul id="extras"></ul>
@@ -50,6 +52,7 @@ const markup = `
       <button id="pick-ugv">${icons.ugv}<span class="who"><strong>${label.ugv}</strong><em></em></span><span class="energy"></span><i class="bar"><b></b></i></button>
       <button id="pick-uav"><span class="uav-icon"></span><span class="who"><strong>${label.uav}</strong><em></em></span><span class="energy"></span><i class="bar"><b></b></i></button>
     </div>
+    <button id="swap-uav" class="swap-uav" aria-label="Switch UAV type" title="Switch Multirotor / Fixed-wing" hidden></button>
     <dl class="motion">
       <div><dt>${label.speed}</dt><dd id="speed"></dd><i id="boost-meter" class="meter" title="${label.boost}"><b></b></i></div>
       <div id="altitude-box"><dt>${label.altitude}</dt><dd id="altitude"></dd></div>
@@ -95,12 +98,13 @@ export class Hud {
     this.controls = { joystick: $('joystick'), holds: { boost: $('boost'), brake: $('brake'), climb: $('climb'), descend: $('descend') } }
   }
 
-  bind(on: { pause(): void, map(): void, telemetry(): void, link(): void, overlay(): void, context(): void, loiter(): void, pick(v: 'ugv' | 'uav'): void }): void {
+  bind(on: { fold(): void, pause(): void, map(): void, telemetry(): void, link(): void, overlay(): void, context(): void, loiter(): void, pick(v: 'ugv' | 'uav'): void, swapUav(): void }): void {
     const click = (id: string, run: () => void) => $(id).addEventListener('click', (e) => {
       // Klik dan ketukan melepas fokus agar Spasi dan Tab langsung mengendalikan kendaraan. Aktivasi keyboard mempertahankannya.
       if (e.detail > 0) $(id).blur()
       run()
     })
+    click('fold', on.fold)
     click('pause', on.pause)
     click('minimap-button', on.map)
     click('telemetry', on.telemetry)
@@ -110,14 +114,43 @@ export class Hud {
     click('loiter', on.loiter)
     click('pick-ugv', () => on.pick('ugv'))
     click('pick-uav', () => on.pick('uav'))
+    click('swap-uav', on.swapUav)
+  }
+
+  fold(collapsed = !$('hud').hasAttribute('data-compact')): void {
+    $('hud').toggleAttribute('data-compact', collapsed)
+    $('fold').setAttribute('aria-expanded', String(!collapsed))
+    $('fold').setAttribute('aria-label', collapsed ? 'Expand objectives' : 'Collapse objectives')
+  }
+
+  setUav(uav: Snapshot['uav']['type']): void {
+    $('hud').dataset.uav = uav
+    $('pick-uav').querySelector('.uav-icon')!.innerHTML = icons[uav]
+    const other = uav === 'multirotor' ? 'fixedwing' : 'multirotor'
+    const swap = $('swap-uav')
+    swap.innerHTML = `${icons[other]}<span>${other === 'fixedwing' ? 'FW' : 'MR'}</span>`
+    swap.setAttribute('aria-label', `Switch to ${UAV_NAME[other]}`)
+    swap.title = `Switch to ${UAV_NAME[other]}`
+  }
+
+  setPanel(kind: 'map' | 'telemetry' | null): void {
+    $('telemetry').dataset.on = String(kind === 'telemetry')
+    $('minimap-button').dataset.on = String(kind === 'map')
   }
 
   start(mission: Mission, uav: Snapshot['uav']['type'], training = false): void {
     this.training = training
+    this.fold(false)
     this.mission = mission
     this.stages.clear()
+    $('hud').toggleAttribute('data-training', training)
+    $('swap-uav').hidden = !training
     text($('mission-title'), training ? 'Training' : mission.title)
-    $('pick-uav').querySelector('.uav-icon')!.innerHTML = icons[uav]
+    $('mission-title').dataset.sector = training ? '' : mission.id
+    text($('mission-progress'), `0/${mission.level.nodes.length}`)
+    $('mission-progress').hidden = training
+    this.setUav(uav)
+    this.setPanel(null)
     $('markers').replaceChildren()
     this.markers.clear()
     $('hud').hidden = false
@@ -134,9 +167,11 @@ export class Hud {
 
   announce(message: string): void { text($('announce'), message) }
 
-  update(s: Snapshot, hint: Hint | null): void {
+  update(s: Snapshot, hint: Hint | null, progress?: string): void {
+    if (progress) text($('mission-title'), progress)
+    if (!this.training) text($('mission-progress'), `${s.nodes.filter((n) => n.done).length}/${s.nodes.length}`)
     const m = this.mission!
-    text($('time'), clock(s.remainingMs))
+    text($('time'), this.training ? 'FREE' : clock(s.remainingMs))
     $('time').dataset.tone = s.remainingMs < 60_000 ? 'warn' : ''
 
     for (const n of s.nodes) {
@@ -239,7 +274,7 @@ export class Hud {
       wanted.push({ id: `n${n.id}`, text: n.discovered ? `N${n.id}` : `N${n.id} ${node.area.label}`, at, height: n.discovered ? 2.6 : 0, edge: false })
     }
     // Hanya sensor terdekat yang belum diterima yang dipandu dari tepi layar. Sisanya terlihat di minimap.
-    if (s.active === 'ugv' && !(this.training && s.nodes.some(n => n.report))) {
+    if (s.active === 'ugv') {
       const next = wanted.filter((w) => !s.nodes.find((n) => `n${n.id}` === w.id)!.report).sort((a, b) => Math.hypot(a.at.x - me.x, a.at.z - me.z) - Math.hypot(b.at.x - me.x, b.at.z - me.z))[0]
       if (next) next.edge = true
     }
