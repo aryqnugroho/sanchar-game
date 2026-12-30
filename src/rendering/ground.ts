@@ -133,6 +133,32 @@ function roads(level: Level): BufferGeometry {
   for (const { path, width } of paths) f.ribbon(path, 0, width - 0.4, 0.05, t.road, 0.9)
   for (const { path } of paths) for (const side of [-1, 1]) f.ribbon(path, side * 0.95, 0.55, 0.062, '#BBA179', 0.25)
   for (const { path } of paths) f.ribbon(path, 0, 0.5, 0.063, '#D8C49E', 0.5)
+  // Kerikil dan kikisan bahu jalan, menyatu dengan mesh jalan tanpa collider baru.
+  const gravel = createRng(7, `cosmetic/gravel/${level.id}`)
+  const stones = ['#A58960', '#DCCA9E', '#B7A075'].map((color) => new Color(color))
+  for (const { path, width } of paths) for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!
+    const b = path[i]!
+    const len = Math.hypot(b.x - a.x, b.z - a.z)
+    if (len < 0.5) continue
+    const ux = (b.x - a.x) / len
+    const uz = (b.z - a.z) / len
+    for (const side of [-1, 1]) {
+      if (gravel.uniform() < 0.35) continue
+      const offset = side * (width / 2 - 1.7 + gravel.uniform() * 2)
+      for (let k = 0; k < 3; k++) {
+        const along = gravel.uniform() * len
+        const lateral = offset + gravel.uniform() * 0.78
+        const x = a.x + ux * along - uz * lateral
+        const z = a.z + uz * along + ux * lateral
+        const r = 0.09 + gravel.uniform() * 0.15
+        const l = k ? r * 1.25 : 0.65
+        const y = 0.054 + k * 0.001
+        f.tri(stones[k]!, 1, x - ux * l, y, z - uz * l, x - uz * r, y, z + ux * r, x + ux * l, y, z + uz * l)
+        f.tri(stones[k]!, 1.06, x - ux * l, y, z - uz * l, x + ux * l, y, z + uz * l, x + uz * r, y, z - ux * r)
+      }
+    }
+  }
   // Retakan tanah pascagempa. Tipis dan rata, sehingga tidak dibaca sebagai rintangan.
   const rng = createRng(7, `cosmetic/fissure/${level.id}`)
   const count = Math.round(Math.min(60, 9 * (level.size / 250) ** 1.4))

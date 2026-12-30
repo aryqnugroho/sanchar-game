@@ -26,7 +26,7 @@ export type Cue = 'start' | 'acquired' | 'relay' | 'lost' | 'restored' | 'ingest
 type Bus = 'music' | 'vehicle' | 'ui' | 'alerts' | 'ambience'
 type Layer = 'base' | 'pulse' | 'harmony'
 
-interface Motor { gain: GainNode, tone: OscillatorNode, tone2: OscillatorNode, grit: GainNode, sources: AudioScheduledSourceNode[] }
+interface Motor { gain: GainNode, tone: OscillatorNode, tone2: OscillatorNode, grit: GainNode, texture: BiquadFilterNode, sources: AudioScheduledSourceNode[] }
 
 /** Graf dan jadwal audio. Hanya membaca snapshot dan event, tidak pernah mengubah simulasi. */
 export class AudioEngine {
@@ -34,7 +34,7 @@ export class AudioEngine {
   private synth: Synth
   private master: GainNode
   private buses: Record<Bus, GainNode>
-  private sfx: GainNode
+  private ending: GainNode
   /** Suara dunia: musik, kendaraan, ambience, peringatan. Diredam saat jeda. */
   private world: GainNode
   private duck: GainNode
@@ -48,6 +48,10 @@ export class AudioEngine {
   private lastLink = new Map<string, number>()
   private lostLinks = new Set<string>()
   private delivered = 0
+  private airborne = false
+  private acquired = false
+  private sikLost = false
+  private tap = 0
   private volume: Settings | null = null
 
   constructor(private ctx: BaseAudioContext) {
@@ -63,9 +67,9 @@ export class AudioEngine {
     this.master = synth.gain(0, limiter)
     this.world = synth.gain(0, this.master)
     this.duck = synth.gain(1, this.world)
-    this.sfx = synth.gain(1, this.master)
     const worldSfx = synth.gain(1, this.world)
-    this.buses = { music: synth.gain(1, this.duck), ambience: synth.gain(1, this.world), vehicle: synth.gain(1, this.duck), alerts: worldSfx, ui: this.sfx }
+    this.buses = { music: synth.gain(1, this.duck), ambience: synth.gain(1, this.world), vehicle: synth.gain(1, this.duck), alerts: worldSfx, ui: synth.gain(1, this.master) }
+    this.ending = synth.gain(1, this.buses.music)
     this.layers = { base: synth.gain(0, this.buses.music), pulse: synth.gain(0, this.buses.music), harmony: synth.gain(0, this.buses.music) }
 
     const gain = synth.gain(0, this.buses.vehicle)
@@ -73,8 +77,9 @@ export class AudioEngine {
     const grit = synth.gain(0, gain)
     const tone = synth.osc('sawtooth', 48, body)
     const tone2 = synth.osc('square', 72, synth.gain(0.35, body))
-    const gravel = synth.noise(synth.filter('bandpass', 1300, 0.6, grit))
-    this.motor = { gain, tone, tone2, grit, sources: [tone, tone2, gravel] }
+    const texture = synth.filter('bandpass', 1300, 0.6, grit)
+    const gravel = synth.noise(texture)
+    this.motor = { gain, tone, tone2, grit, texture, sources: [tone, tone2, gravel] }
     const windGain = synth.gain(0, this.buses.ambience)
     const sway = synth.filter('bandpass', 420, 0.5, windGain)
     const sweep = ctx.createGain()
@@ -98,15 +103,21 @@ export class AudioEngine {
 
   /** Run baru: seluruh jadwal dan catatan run sebelumnya dibuang. */
   startRun(): void {
-    this.stopMusic(0.05)
+    this.cues.length = 0
     this.once.clear()
     this.lastLink.clear()
     this.lostLinks.clear()
     this.delivered = 0
+    this.airborne = this.acquired = this.sikLost = false
     this.step = 0
-    this.replaceLayers()
+    this.duck.gain.cancelScheduledValues(this.now)
+    this.ramp(this.duck.gain, 1, 0.02)
+    this.retire(this.ending, 0.05)
+    this.ending = this.synth.gain(1, this.buses.music)
+    this.retire(this.buses.alerts, 0.02)
+    this.buses.alerts = this.synth.gain(this.volume?.sfx ?? 1, this.world)
+    this.replaceLayers(0.02)
     this.resumeWorld()
-    this.ramp(this.layers.base.gain, 0.5, 0.8)
     this.play('start')
   }
 
@@ -121,21 +132,26 @@ export class AudioEngine {
   resumeWorld(): void {
     this.world.gain.cancelScheduledValues(this.now)
     this.world.gain.setTargetAtTime(1, this.now, 0.06)
+    this.ramp(this.layers.base.gain, 0.5, 0.8)
+    this.updatePulse()
+    if (this.delivered >= 2) this.ramp(this.layers.harmony.gain, 0.75, 1.6)
     this.step -= this.step % STEPS_PER_BAR
     this.nextAt = this.now + 0.1
     this.playing = true
   }
 
-  /** Memutus lapisan lama agar nada terjadwal tidak terdengar, sambil mempertahankan levelnya. */
-  private replaceLayers(fade = 0.02): void {
+  /** Lapisan lama mungkin masih punya nada terjadwal. Resume membangun ulang level dari progres. */
+  private replaceLayers(fade: number): void {
     for (const name of ['base', 'pulse', 'harmony'] as const) {
-      const old = this.layers[name]
-      const next = this.synth.gain(old.gain.value, this.buses.music)
-      old.gain.cancelScheduledValues(this.now)
-      this.ramp(old.gain, 0, fade / 3)
-      if (this.ctx instanceof AudioContext) setTimeout(() => old.disconnect(), fade * 1000 + 150)
-      this.layers[name] = next
+      this.retire(this.layers[name], fade)
+      this.layers[name] = this.synth.gain(0, this.buses.music)
     }
+  }
+
+  private retire(old: GainNode, fade: number): void {
+    old.gain.cancelScheduledValues(this.now)
+    this.ramp(old.gain, 0, fade / 3)
+    if (this.ctx instanceof AudioContext) setTimeout(() => old.disconnect(), fade * 1000 + 150)
   }
 
   private stopMusic(fade: number): void {
@@ -172,13 +188,13 @@ export class AudioEngine {
   }
 
   play(cue: Cue): void {
-    const { synth, buses } = this
+    const { synth, buses, ending } = this
     const at = this.now + 0.005
     this.cues.push({ cue, at })
     switch (cue) {
       case 'start':
-        synth.wood(buses.ui, at, 0.4, 360); synth.wood(buses.ui, at + 0.16, 0.5, 300)
-        synth.metal(buses.ui, at + 0.18, 0.2, note(D3 + 12), 2.2); synth.metal(buses.ui, at + 0.18, 0.09, note(D3 + 19), 2.4)
+        synth.wood(buses.alerts, at, 0.4, 360); synth.wood(buses.alerts, at + 0.16, 0.5, 300)
+        synth.metal(buses.alerts, at + 0.18, 0.2, note(D3 + 12), 2.2); synth.metal(buses.alerts, at + 0.18, 0.09, note(D3 + 19), 2.4)
         break
       case 'acquired': synth.wood(buses.alerts, at, 0.6, 460); break
       case 'relay': synth.metal(buses.alerts, at, 0.24, note(D3 + 24), 0.26); break
@@ -191,18 +207,18 @@ export class AudioEngine {
       case 'takeOff': synth.scrape(buses.alerts, at, 0.12); break
       case 'landed': synth.thud(buses.alerts, at, 0.3); break
       case 'collision': synth.scrape(buses.alerts, at, 0.3); synth.thud(buses.alerts, at, 0.35); break
-      case 'ui': synth.wood(buses.ui, at, 0.12, 620); break
+      case 'ui': synth.wood(buses.ui, at, 0.12, [620, 590, 650][this.tap++ % 3]); break
       case 'complete':
         this.stopMusic(0.25)
-        synth.metal(buses.ui, at, 0.22, note(D3 + 12), 2.4)
-        synth.strings(buses.ui, at + 0.1, 4.8, 0.05, [0, 7, 12, 16, 19].map((c) => note(D3 + c)), 1900, 1.1)
-        synth.brass(buses.ui, at + 0.4, 4.2, 0.1, [note(D3 - 12), note(D3 - 5), note(D3 + 4)])
-        synth.metal(buses.ui, at + 1.6, 0.13, note(D3 + 24), 2.6)
+        synth.metal(buses.alerts, at, 0.22, note(D3 + 12), 2.4)
+        synth.strings(ending, at + 0.1, 4.8, 0.05, [0, 7, 12, 16, 19].map((c) => note(D3 + c)), 1900, 1.1)
+        synth.brass(ending, at + 0.4, 4.2, 0.1, [note(D3 - 12), note(D3 - 5), note(D3 + 4)])
+        synth.metal(ending, at + 1.6, 0.13, note(D3 + 24), 2.6)
         break
       case 'failed':
         this.stopMusic(0.4)
-        synth.strings(buses.ui, at, 1.2, 0.055, [note(D3), note(D3 + 3), note(D3 + 7)], 620, 0.15)
-        synth.wood(buses.ui, at + 1.1, 0.22, 240)
+        synth.strings(ending, at, 1.2, 0.055, [note(D3), note(D3 + 3), note(D3 + 7)], 620, 0.15)
+        synth.wood(buses.alerts, at + 1.1, 0.22, 240)
     }
   }
 
@@ -220,6 +236,10 @@ export class AudioEngine {
     return true
   }
 
+  private updatePulse(): void {
+    if (this.acquired) this.ramp(this.layers.pulse.gain, this.sikLost ? 0.14 : 0.55, this.sikLost ? 0.5 : 1.6)
+  }
+
   onEvent(e: SimEvent): void {
     const link = `${e.hop}/${e.txId}`
     const transition = (cue: 'lost' | 'restored') => {
@@ -229,7 +249,11 @@ export class AudioEngine {
     }
     switch (e.kind) {
       case 'RX':
-        if (e.hop === 'wifi' && this.first(`rx/${e.txId}`)) { this.play('acquired'); this.ramp(this.layers.pulse.gain, 0.55, 1.2) }
+        if (e.hop === 'wifi' && this.first(`rx/${e.txId}`)) {
+          this.play('acquired')
+          this.acquired = true
+          this.updatePulse()
+        }
         break
       case 'UAV_REPORT': if (this.first(`uav/${e.txId}`)) this.play('relay'); break
       case 'LINK_LOST':
@@ -237,8 +261,9 @@ export class AudioEngine {
         break
       case 'LINK_ASSOCIATED': if (this.lostLinks.delete(link)) transition('restored'); break
       case 'SIK_STATE':
-        if (e.reason === 'DISCONNECTED') { this.lostLinks.add(link); this.ramp(this.layers.pulse.gain, 0.14, 0.5); transition('lost') }
-        if (e.reason === 'CONNECTED' && this.lostLinks.delete(link)) { this.ramp(this.layers.pulse.gain, 0.55, 1.6); transition('restored') }
+        if (!this.airborne) break
+        if (e.reason === 'DISCONNECTED') { this.sikLost = true; this.updatePulse(); transition('lost') }
+        if (e.reason === 'CONNECTED' && this.sikLost) { this.sikLost = false; this.updatePulse(); transition('restored') }
         break
       case 'SERVER_INGEST':
         if (this.first(`base/${e.reportKey?.[0]}`)) {
@@ -249,8 +274,12 @@ export class AudioEngine {
         }
         break
       case 'LOW_ENERGY': this.play('lowEnergy'); break
-      case 'TAKE_OFF': this.play('takeOff'); break
-      case 'LANDED': this.play('landed'); break
+      case 'TAKE_OFF': this.airborne = true; this.play('takeOff'); break
+      case 'LANDED':
+        this.airborne = this.sikLost = false
+        this.updatePulse()
+        this.play('landed')
+        break
       case 'COLLISION': if (e.txId !== 'UAV') this.play('collision'); break
       case 'MISSION_COMPLETE': if (this.first('end')) this.play('complete'); break
       case 'MISSION_FAILED': if (this.first('end')) this.play('failed'); break
@@ -273,6 +302,9 @@ export class AudioEngine {
       this.ramp(motor.gain.gain, s.ugv.energy > 0 ? 0.05 + Math.min(1, load) * 0.11 : 0, t)
       this.ramp(motor.tone.frequency, 42 + load * 58 + (s.ugv.boosting ? 16 : 0), t)
       this.ramp(motor.tone2.frequency, 63 + load * 90 + (s.ugv.boosting ? 26 : 0), t)
+      // Desis air, derak kerikil, atau gemuruh ban. Selip menambah frekuensi tinggi.
+      const surface = s.ugv.inWater ? 2150 : s.ugv.onRoad ? 660 : 1250
+      this.ramp(motor.texture.frequency, surface + v * 250 + Math.min(4, Math.abs(s.ugv.slip)) * 230, t)
       this.ramp(motor.grit.gain, Math.min(0.5, v * (s.ugv.inWater ? 0.5 : s.ugv.onRoad ? 0.22 : 0.34) + Math.min(4, Math.abs(s.ugv.slip)) * 0.04), t)
       this.ramp(wind.gain.gain, 0.055, 0.6)
     } else {
@@ -282,6 +314,7 @@ export class AudioEngine {
       this.ramp(motor.gain.gain, on * (0.07 + v * 0.05), 0.25)
       this.ramp(motor.tone.frequency, (fixed ? 74 : 118) + v * 44 + s.uav.vy * 1.5, t)
       this.ramp(motor.tone2.frequency, (fixed ? 111 : 178) + v * 62 + s.uav.vy * 2, t)
+      this.ramp(motor.texture.frequency, (fixed ? 1150 : 850) + v * 350, 0.25)
       this.ramp(motor.grit.gain, on * 0.2, 0.25)
       this.ramp(wind.gain.gain, 0.06 + Math.min(1, s.uav.y / 80) * 0.12, 0.6)
     }

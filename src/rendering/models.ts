@@ -1,4 +1,4 @@
-import { Mesh, MeshLambertMaterial, type BufferGeometry } from 'three'
+import { Mesh, MeshLambertMaterial, PlaneGeometry, type BufferGeometry } from 'three'
 import { createRng, type Rng } from '../core/rng'
 import type { Level, Structure } from '../world/level'
 import { tokens as t } from '../ui/theme'
@@ -17,13 +17,29 @@ type Painter = (m: Mesher, s: Structure, rng: Rng, level: Level) => void
 const mid = (s: Structure) => ({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2, w: s.x1 - s.x0, d: s.z1 - s.z0 })
 const pick = <T>(list: readonly T[], rng: Rng): T => list[Math.floor(rng.uniform() * list.length)]!
 
+/** Baris genteng mengikuti kemiringan atap. Satu bidang per baris, tanpa tekstur tambahan. */
+function tiledRoof(m: Mesher, roof: string, x: number, y: number, z: number, length: number, span: number, h: number, yaw = 0): void {
+  m.gable(roof, x, y, z, length, span, h, { y: yaw })
+  const slope = Math.hypot(h, span / 2)
+  const rows = Math.round(slope / 0.85)
+  const trim = roof === ROOFS[2] ? '#855342' : '#975F49'
+  for (const side of [-1, 1]) for (let i = 1; i < rows; i++) {
+    const offset = side * span * i / (2 * rows)
+    m.add(new PlaneGeometry(length - 0.06, 0.14).rotateX(-Math.PI / 2), trim,
+      x + offset * Math.sin(yaw), y + h * (1 - i / rows) + 0.035, z + offset * Math.cos(yaw),
+      { y: yaw, x: side * Math.atan2(h, span / 2) })
+  }
+  m.box(trim, x, y + h - 0.18, z, length, 0.18, 0.46, { y: yaw })
+}
+
 /** Deretan jendela pada sisi selatan (z1) dan barat (x0), dua sisi yang menghadap kamera. */
 function windows(m: Mesher, s: Structure, inset: number, y: number, h: number, pitch: number, skipSouth: (i: number, n: number) => boolean = () => false): void {
   const { x, z, w, d } = mid(s)
   const nx = Math.max(1, Math.floor((w - 2) / pitch))
   for (let i = 0; i < nx; i++) if (!skipSouth(i, nx)) m.box(WINDOW, x + (i - (nx - 1) / 2) * pitch, y, s.z1 - inset, pitch * 0.58, h, 0.16)
   const nz = Math.max(1, Math.floor((d - 2) / pitch))
-  for (let i = 0; i < nz; i++) m.box(WINDOW, s.x0 + inset, y, z + (i - (nz - 1) / 2) * pitch, 0.16, h, pitch * 0.58)
+  const westInset = s.kind === 'school' ? 0.25 : inset
+  for (let i = 0; i < nz; i++) m.box(WINDOW, s.x0 + westInset, y, z + (i - (nz - 1) / 2) * pitch, 0.16, h, pitch * 0.58)
 }
 
 /** Bukit berteras: tumpukan bidang membulat yang mengecil, dengan dinding tanah dan permukaan hijau. */
@@ -71,8 +87,11 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
     for (const [oz, cy, a, l] of [[6, 2.6, 0.45, 2.4], [7, 4.8, -0.4, 2]] as const) m.box(DARK, s.x0 + 0.26, cy, z + oz, 0.2, l, 0.14, { x: a })
     // Atap utuh di utara, ruas selatan runtuh
     const intact = d * 0.64
-    m.gable(ROOFS[0]!, x, wall, s.z0 + intact / 2, intact, w, s.height - wall, { y: Math.PI / 2 })
-    m.box(ROOFS[2]!, x, s.height - 0.14, s.z0 + intact / 2, 0.5, 0.2, intact)
+    tiledRoof(m, ROOFS[0]!, x, wall, s.z0 + intact / 2, intact, w, s.height - wall, Math.PI / 2)
+    for (const floor of [1.7, 4.9]) {
+      m.box('#778D7C', s.x0 + 0.18, floor - 0.17, z, 0.36, 0.16, d - 1)
+      for (let i = -5; i <= 5; i++) m.box(PLASTER_DIM, s.x0 + 0.18, floor, z + 3.5 * i, 0.26, 1.6, 0.13)
+    }
     m.flat('#77705F', x, wall + 0.02, s.z1 - (d - intact) / 2, w - 1.6, d - intact - 1)
     m.box(PLASTER_DIM, x, wall, s.z1 - 0.4, w - 0.6, 0.7, 0.5)
     for (const side of [-1, 1]) m.box(PLASTER_DIM, x + side * (w / 2 - 0.55), wall, s.z1 - (d - intact) / 2, 0.5, 0.7, d - intact)
@@ -98,6 +117,15 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
     m.box('#F4F1E7', x, top + 0.13, z + 4, 9, 0.06, 9)
     m.box('#B4574F', x, top + 0.2, z + 4, 6.6, 0.06, 2).box('#B4574F', x, top + 0.21, z + 4, 2, 0.06, 6.6)
     m.box(t.rubble, x - 5, top, z - 9, 6, 1.4, 7)
+    for (const dx of [-6.4, -3.6]) {
+      m.disc('#4C5753', x + dx, top + 1.41, z - 9, 1.13, 10)
+      m.disc('#939D92', x + dx, top + 1.43, z - 9, 0.39, 8)
+    }
+    // Panel surya di sisi selatan, jauh dari palang penanda klinik.
+    m.box('#7D8885', x, top + 0.12, z + 14, 13, 0.32, 5)
+    for (let i = -2; i <= 2; i++) for (const row of [-1, 1]) {
+      m.flat('#476578', x + i * 2.56, top + 0.47, z + 14 + row * 1.19, 2.39, 2.2)
+    }
     m.cylinder('#D98A4A', x + 7, top, z - 8, 1.5, 1.5, 1.4, 10)
   },
 
@@ -110,18 +138,25 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
     m.box(wall, x, 0.3, z - 0.5, w - 1.4, 2.5, d - 2.1)
     const front = s.z1 - 1.55
     m.box(TIMBER, x - w * 0.1, 0.3, front, 1.15, 2, 0.16)
-    for (const ox of [-0.32, 0.18]) m.box(WINDOW, x + w * ox, 1.15, front, 1.3, 1, 0.16)
+    for (const ox of [-0.32, 0.18]) {
+      m.box(WINDOW, x + w * ox, 1.15, front, 1.3, 1, 0.16)
+      m.box(PLASTER_DIM, x + w * ox, 1.03, front + 0.08, 1.58, 0.12, 0.26)
+    }
+    m.box('#857762', x, 0.3, s.z1 - 0.16, w - 0.7, 0.12, 0.26)
     m.box(WINDOW, s.x0 + 0.7, 1.15, z - 0.8, 0.16, 1, 1.4)
     for (const k of [-1, -0.33, 0.33, 1]) m.box(TIMBER, x + k * (w / 2 - 0.6), 0.3, s.z1 - 0.5, 0.18, 2.4, 0.18)
     const h = s.height - 2.7
     if (ruined) {
       // Separuh atap runtuh, rangka kayu terbuka
-      m.gable(roof, x - w * 0.22, 2.7, z, w * 0.56, d, h)
-      for (let i = 0; i < 4; i++) for (const side of [-1, 1]) m.box(TIMBER, x + w * (0.12 + i * 0.1), 2.7, z + side * d * 0.25, 0.14, Math.hypot(h, d / 2), 0.14, { x: -side * Math.atan2(d / 2, h) })
+      tiledRoof(m, roof, x - w * 0.22, 2.7, z, w * 0.56, d, h)
+      const run = d / 2 - 0.08
+      const rise = h - 0.08
+      for (let i = 0; i < 4; i++) for (const side of [-1, 1]) {
+        m.box(TIMBER, x + w * (0.12 + i * 0.1), 2.7, z + side * run, 0.14, Math.hypot(rise, run), 0.14, { x: -side * Math.atan2(run, rise) })
+      }
       m.box(roof, x + w * 0.24, 0.35, z + d * 0.1, 2.6, 0.16, 2, { x: 0.2, y: 0.5, z: 0.16 })
     } else {
-      m.gable(roof, x, 2.7, z, w, d, h)
-      m.box(ROOFS[2]!, x, s.height - 0.16, z, w, 0.2, 0.5)
+      tiledRoof(m, roof, x, 2.7, z, w, d, h)
     }
   },
 
@@ -204,10 +239,36 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
     const { x, z, w, d } = mid(s)
     m.flat('#B9A578', x, 0.064, z, w + (w > 60 ? 0 : 5), d)
     if (w > 60) m.flat('#DCC99C', s.x0 - 5, 0.066, z, 12, d) // pantai
-    m.flat(t.water, x, 0.075, z, w, d)
-    m.flat('#668B95', x, 0.082, z, w - 5, d)
+    if (w > 60) {
+      m.flat(t.water, x, 0.075, z, w, d)
+      m.flat('#668B95', x, 0.082, z, w - 5, d)
+    } else {
+      // Tepi air tetap tepat di collider. Hanya alur dalam dan gosong yang berkelok.
+      const stream = createRng(7, `cosmetic/current/${level.id}`)
+      const center = (p: number) => x + 2.3 * Math.sin(p / 17) + 0.9 * Math.cos(p / 6)
+      const shallow = (p: number, side: number) => x + side * (w / 2 - 0.7 - 2.4 * noise(p / 9, side, 14))
+      const bank = (p: number, side: number) => x + side * (w / 2 + 0.25 + 2.1 * noise(p / 6, side, 19))
+      const band = (color: string, y: number, a: number, b: number, left: number, right: number, nextLeft: number, nextRight: number) =>
+        m.face(color, [left, y, a, nextLeft, y, b, right, y, a, right, y, a, nextLeft, y, b, nextRight, y, b])
+      m.flat('#719E9D', x, 0.08, z, w, d)
+      for (let a = s.z0; a < s.z1; a += 4) {
+        const b = Math.min(a + 4, s.z1)
+        band('#D1BD92', 0.069, a, b, bank(a, -1), bank(a, 1), bank(b, -1), bank(b, 1))
+        band('#5C8C92', 0.084, a, b, shallow(a, -1), shallow(a, 1), shallow(b, -1), shallow(b, 1))
+        band('#527D89', 0.088, a, b, center(a) - 2.9, center(a) + 2.9, center(b) - 2.9, center(b) + 2.9)
+        if (stream.uniform() > 0.42 || a < s.z0 + 2 || b >= s.z1) continue
+        const side = stream.uniform() < 0.5 ? -1 : 1
+        const size = 0.55 + stream.uniform() * 0.72
+        const bx = x + side * (w / 2 - size - stream.uniform() * 0.8)
+        const bz = a + stream.uniform() * 1.5
+        m.blob('#82877B', bx, 0.12, bz, 1.7 * size, 0.85 * size, 2.3 * size)
+        if (stream.uniform() > 0.36) m.blob('#A6A793', bx - side * size * 0.8, 0.11, bz + 0.75, 0.9, 0.65, 1.5)
+        m.flat('#B8D4CC', bx - side * size * 1.2, 0.098, bz + 1.6, 0.21, 2.2 * size, side * 0.19)
+        for (const k of [-1, 0, 1]) m.box(k ? '#788A48' : '#9EAE60', bx + side * size, 0.08, bz + 1.4, 0.15, 0.6 + stream.uniform() * 0.7, 0.18, { x: k * 0.55, z: k * 0.26 })
+      }
+    }
     if (w > 60) for (const [k, o] of [[1.2, '#DCE6E4'], [4.5, '#A9C3C6']] as const) for (let i = 0; i < d / 9; i++) m.flat(o, s.x0 + k + Math.sin(i * 1.7) * 0.7, 0.09, s.z0 + i * 9 + 4.5, 0.5, 7.5, Math.sin(i) * 0.06)
-    for (let i = 0; i < (w * d) / 90; i++) m.flat(i % 3 ? '#7FA2AB' : '#94B5BC', s.x0 + 2 + rng.uniform() * (w - 4), 0.092, s.z0 + rng.uniform() * d, 0.22, 2 + rng.uniform() * 4)
+    for (let i = 0; i < (w * d) / 90; i++) m.flat(i % 3 ? '#7FA2AB' : '#94B5BC', s.x0 + 2 + rng.uniform() * (w - 4), 0.092, s.z0 + 3 + rng.uniform() * (d - 6), 0.22, 2 + rng.uniform() * 4, 0.13 * Math.sin(i))
     // Jembatan putus di setiap ujung jalan yang berhenti di tepi air
     for (const road of level.roads) for (const p of [road.points[0]!, road.points.at(-1)!]) {
       const side = Math.abs(p.x - s.x0) < 5 ? 1 : Math.abs(p.x - s.x1) < 5 ? -1 : 0
