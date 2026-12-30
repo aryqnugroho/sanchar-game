@@ -41,7 +41,7 @@ export function titleScreen(data: SaveData, state: SaveState, next: Mission | un
         ${notice ? `<p class="notice">${notice}</p>` : ''}
         <nav class="menu">
           ${button('start', `${action}<small>${(next ?? first).title}</small>`, 'primary big')}
-          ${button('select', label.missionSelect)}
+          <div class="pair">${button('training', 'Training')}${button('select', label.missionSelect)}</div>
           <div class="pair">${button('settings', label.settings)}${button('about', label.about)}</div>
         </nav>
         <p class="fine">${en(label.source, 'strong')} ${desc.source}</p>
@@ -159,7 +159,7 @@ export const pauseScreen = (m: Mission, reason: string): Screen => ({
   kind: 'dialog',
   title: label.paused,
   html: `<h1 lang="en">${label.paused}</h1><p>${reason}</p><p class="where" lang="en">${m.title}</p>
-    <nav class="menu">${button('resume', label.resume, 'primary big')}${button('retry', label.retry)}${button('settings', label.settings)}${button('ask-exit', label.exit)}</nav>`,
+    <nav class="menu">${button('resume', label.resume, 'primary big')}<div class="pair">${button('retry', label.retry)}${button('guide', 'Field Guide')}</div>${button('settings', label.settings)}${button('ask-exit', label.exit)}</nav>`,
 })
 
 export const confirmScreen = (title: string, body: string, action: string, confirm: string): Screen => ({
@@ -377,5 +377,57 @@ export function reportScreen({ run, mission, newBest, data, hasNext }: ReportInf
       drawMap(root.querySelector<HTMLCanvasElement>('[data-map]')!, { level: mission.level, snapshot: s, log: run.log })
       for (const n of s.nodes) paintRail(root.querySelector(`[data-node="${n.id}"] .rail`)!, n.done ? 3 : n.delivery !== 'NONE' ? 2 : n.report ? 1 : 0, [false, false, false])
     },
+  }
+}
+
+export function trainingScreen(touch: boolean): Screen {
+  return {
+    kind: 'side', title: 'Training',
+    html: `${heading('First Signal', 'back')}
+      <p class="lead">Setelah gempa, tim di posko kehilangan kontak dengan desa. Bantu mereka menerima satu laporan sensor dalam lima menit.</p>
+      <ol class="signal-path">
+        <li>${icons.ugv}<div><strong>01 · Wi-Fi</strong><p>${touch ? 'Geser joystick' : 'Gunakan W, A, S, D'} untuk membawa UGV ke sekolah. Begitu dekat, sensor N1 mengirim data kondisi bangunan.</p></div></li>
+        <li>${icons.multirotor}<div><strong>02 · SiK</strong><p>Saat muncul ON UGV, ${touch ? 'ketuk UAV lalu Take Off' : 'tekan V lalu F'}. Drone akan mengambil salinan lewat radio.</p></div></li>
+        <li>${icons.check}<div><strong>03 · Basecamp</strong><p>Biarkan drone di udara dekat posko. Jika jalur terputus, kembali ke landasan dan mendarat untuk menyerahkan data.</p></div></li>
+      </ol>
+      <nav class="menu">${button('practice', 'Start Training', 'primary big')}${button('guide', 'Field Guide')}</nav>
+      <p class="fine">Latihan bebas diulang tanpa mengubah skor. ${label.source}</p>`,
+  }
+}
+
+export function lessonScreen(run: Run, step: 'retry' | 'quiz' | 'again' | 'correct'): Screen {
+  const receipt = run.ledger[0]
+  const title = step === 'retry' ? 'Signal Lost' : step === 'correct' ? 'Training Complete' : 'Signal Received'
+  const choices = step === 'quiz' || step === 'again'
+  return {
+    kind: 'dialog', title,
+    html: `<h1 lang="en">${title}</h1>
+      ${receipt ? `<p class="receipt" lang="en">N${receipt.report.nodeId} → UGV → UAV → ${receipt.path === 'LOCAL' ? 'Pad' : 'Basecamp'}<br>Packet #${receipt.report.seq} · ${quantity(receipt.ingestMs - receipt.report.sampledMs, 0, 'ms')}</p>` : ''}
+      ${choices ? `<p role="status">${step === 'again' ? 'CACHED berarti salinan masih ada di UGV. Posko belum tentu menerimanya. Coba lagi.' : 'Satu laporan tiba di posko. Apa bukti tim penyelamat sudah menerima data?'}</p>
+        <div class="pair">${button('answer', 'CACHED', '', 'cache')}${button('answer', 'DELIVERED', '', 'server')}</div>`
+      : step === 'retry' ? '<p>Laporan belum sampai. Coba berhenti begitu ON UGV muncul, lalu terbangkan UAV di atas posko.</p>'
+      : '<p>Benar! DELIVERED berarti server sudah mencatat laporan. ACK adalah balasan yang mengonfirmasi penerimaan. Selanjutnya, hubungkan tiga sensor di First Contact.</p>'}
+      <nav class="menu">${choices ? '' : button(step === 'retry' ? 'practice' : 'campaign', step === 'retry' ? 'Retry' : 'First Contact', 'primary')}${button('title', 'Main Menu')}</nav>`,
+  }
+}
+
+export function guideScreen(uav: UavType, touch: boolean): Screen {
+  const entries = [
+    ['Nodes · SHM / Stability / Victim', 'Node adalah titik sensor. N1 memantau kesehatan struktur bangunan (Structural Health Monitoring), N2 kestabilan lereng, N3 tanda keberadaan korban. Penanda awal menunjukkan area pencarian.'],
+    ['Hop 1 · Wi-Fi / UDP', 'Satu hop adalah satu tahap perjalanan data. Sensor menyiarkan paket lewat Wi-Fi 2,4 GHz. UDP tidak menjamin paket tiba. Dekati sensor dengan kendaraan darat tanpa awak (UGV) dan tunggu ON UGV.'],
+    ['Cache · Stale / Sequence', 'Cache menyimpan laporan saat koneksi putus. Stale berarti datanya sudah lama. Sequence adalah nomor urut paket dari sensor. Nomor baru membantu membedakan pembaruan dari salinan.'],
+    ['Hop 2 · SiK / Heartbeat', 'Radio SiK 433 MHz meneruskan data ke pesawat tanpa awak (UAV). Heartbeat adalah pesan berkala untuk memantau sambungan. Connected belum menjamin laporan sudah ikut terkirim. Cari ON UAV.'],
+    ['Hop 3 · Basecamp / ACK', 'UAV mengirim ke server posko. ACK (acknowledgement) adalah balasan penerimaan. Pending ACK berarti masih menunggu balasan. Jika jalur mati, mendarat di pad dan tunggu dua detik. Hop ini berbasis skenario, sehingga daya radio ditampilkan N/A.'],
+    ['Telemetry · RSSI / SNR / LOS', 'RSSI menunjukkan daya sinyal terima. −60 dBm lebih kuat daripada −85 dBm. SNR membandingkan sinyal dengan derau dalam dB. Makin tinggi, makin jelas. LOS berarti jalur pandang bebas. Coba naik melewati atap, lalu bandingkan sinyal SiK.'],
+    ['PDR / Latency / Jitter', 'PDR adalah persentase paket yang diterima dari yang dikirim. Jika 8 dari 10 tiba, PDR 80%. Latency mengukur waktu tempuh, jitter menunjukkan variasi waktu tunda. Perhatikan juga usia laporan sejak dibuat.'],
+    ['Boost / Recover / Loiter', 'Boost mempercepat kendaraan dan menguras energi. Gunakan Recover saat tersangkut. Pada misi Fixed-wing, Loiter membuat pesawat berputar sambil menjaga sambungan. Gunakan Approach di dekat posko untuk memulai pendekatan.'],
+  ]
+  return {
+    kind: 'side', title: 'Field Guide',
+    html: `${heading('Field Guide', 'back')}<div class="manual">
+      <details open><summary lang="en">Controls</summary>${controlsHelp(uav, touch)}
+        <p>Ketuk minimap untuk membuka peta, ikon lapisan untuk mengganti overlay, atau grafik untuk Telemetry. Kendaraan tetap bergerak saat panel terbuka.</p></details>
+      ${entries.map(([name, body]) => `<details><summary lang="en">${name}</summary><p>${body}</p></details>`).join('')}
+      </div><p class="fine">${label.source} · ${desc.source}</p>`,
   }
 }

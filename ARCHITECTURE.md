@@ -16,6 +16,7 @@ Acuan [PRD.md](PRD.md) §§5–7 dan [GDD.md](GDD.md) §§2–6.
 | Kamera, bayangan, efek | src/rendering: view.ts, effects.ts, vehicles.ts, ground.ts |
 | Layar menu dan laporan | src/ui/screens.ts, teksnya di src/ui/strings.ts |
 | HUD, penanda, petunjuk | src/ui/hud.ts, hints.ts, status.ts |
+| Training dan Field Guide | src/main.ts mengakhiri latihan saat buku server M01 terisi, tanpa applyResult. Tampilan di src/ui/screens.ts dan instruksi per tahap di src/ui/hints.ts |
 | Panel peta dan telemetri | src/ui/panel.ts membuka mapPanel atau telemetryPanel dari screens.ts |
 | Alur layar, jeda, audio, input | src/main.ts, src/ui/input.ts, src/audio/engine.ts |
 | Simpanan dan ekspor | src/storage/save.ts, src/telemetry/export.ts |

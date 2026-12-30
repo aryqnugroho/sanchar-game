@@ -50,6 +50,10 @@ Bangunan yang menutup pemain memudar lokal sekitar 150 ms. Collider serta volume
 
 ## 4. Spesifikasi layar
 
+Training berdampingan dengan Mission Select. First Signal memperlihatkan tiga tahap jaringan dengan ikon kendaraan. Field Guide memakai bagian yang dapat dibuka sesuai kebutuhan. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya agar teks tidak bertumpuk. Pertahankan dunia 3D dan label sumber.
+
+Detail lingkungan memakai gaya low-poly yang sama. Alur air, pasir dan rumpun tepi sungai mengikuti batas air. Kerikil menandai bahu jalan. Detail atap, panel surya dan ventilasi tidak menambah penghalang radio maupun fisika.
+
 | Layar | Hierarki dan aksi |
 |---|---|
 | Title | Desa M01 mengisi layar, dan UGV berkeliling jalannya dengan simulasi yang sama seperti permainan. Reduced Motion memakai bidikan diam. Lockup putih dan aksi berada di bayangan yang memudar ke lanskap, tanpa tepi keras. Potret menaruh adegan di atas aksi. Aksi utama menyebut misi yang dibuka: Start, Continue, atau Replay bila semua selesai. Tanpa kartu statistik, tanpa gulir pada teks 100%. |
@@ -101,6 +105,8 @@ Satu antarmuka dwibahasa tetap. Menu, tab, tombol, nama misi, label data, status
 Gunakan pesan penghalang hanya jika raycast membuktikannya. Jika penyebab belum diketahui, gunakan “Belum ada paket baru. Periksa posisi kedua kendaraan.” Katalog terpusat memisahkan label dan description. Tandai lang=en dan lang=id sesuai fragmen. Uji key hilang, plural, teks panjang, satuan, N/A, dan pembaca layar. Umumkan transisi penting saja.
 
 ## 6. Arahan suara — skala besar, detail dekat
+
+Pulsa musik dimulai saat laporan Wi-Fi pertama diterima. Putusnya SiK saat UAV sudah mendarat tidak membunyikan alarm. Retry membersihkan riwayat isyarat dan lapisan musik. Musik penutup mengikuti volume Music dan isyarat penutup mengikuti SFX. Filter bunyi ban mengikuti jalan, tanah, air dan tingkat selip.
 
 Tujuan emosional M01 ialah bergerak dari ruang desa yang sunyi ke rasa lega saat jaringan kembali berfungsi. Bangun kemegahan dengan rentang dinamika dan perubahan ruang. Sisakan keheningan agar suara kecil yang menandai paket pertama bermakna. Hindari dentuman trailer, riser berulang, arpeggio stok, suara robot, sirene konstan dan bunyi sukses yang sama untuk semua tindakan.
 

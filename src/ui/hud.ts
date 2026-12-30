@@ -85,6 +85,7 @@ interface Marker { el: HTMLElement, tag: HTMLElement, icon: HTMLElement }
 /** HUD hanya membaca snapshot. Perintah dikirim lewat tombol yang diikat di main. */
 export class Hud {
   readonly controls
+  private training = false
   private mission: Mission | null = null
   private markers = new Map<string, Marker>()
   private stages = new Map<NodeId, string>()
@@ -111,10 +112,11 @@ export class Hud {
     click('pick-uav', () => on.pick('uav'))
   }
 
-  start(mission: Mission, uav: Snapshot['uav']['type']): void {
+  start(mission: Mission, uav: Snapshot['uav']['type'], training = false): void {
+    this.training = training
     this.mission = mission
     this.stages.clear()
-    text($('mission-title'), mission.title)
+    text($('mission-title'), training ? 'Training' : mission.title)
     $('pick-uav').querySelector('.uav-icon')!.innerHTML = icons[uav]
     $('markers').replaceChildren()
     this.markers.clear()
@@ -225,6 +227,8 @@ export class Hud {
 
   /** Penanda melekat pada objek, atau menempel di tepi area aman dengan panah bila di luar layar. */
   updateMarkers(s: Snapshot, project: (p: Point, height: number) => ScreenPoint, safe: DOMRect): void {
+    if (safe.height <= 0 || safe.width <= 0) { $('markers').hidden = true; return }
+    $('markers').hidden = false
     const m = this.mission!
     const me = s.active === 'ugv' ? s.ugv : s.uav
     const wanted: { id: string, text: string, at: Point, height: number, edge: boolean }[] = []
@@ -235,7 +239,7 @@ export class Hud {
       wanted.push({ id: `n${n.id}`, text: n.discovered ? `N${n.id}` : `N${n.id} ${node.area.label}`, at, height: n.discovered ? 2.6 : 0, edge: false })
     }
     // Hanya sensor terdekat yang belum diterima yang dipandu dari tepi layar. Sisanya terlihat di minimap.
-    if (s.active === 'ugv') {
+    if (s.active === 'ugv' && !(this.training && s.nodes.some(n => n.report))) {
       const next = wanted.filter((w) => !s.nodes.find((n) => `n${n.id}` === w.id)!.report).sort((a, b) => Math.hypot(a.at.x - me.x, a.at.z - me.z) - Math.hypot(b.at.x - me.x, b.at.z - me.z))[0]
       if (next) next.edge = true
     }
@@ -249,27 +253,32 @@ export class Hud {
       const p = project(w.at, w.height)
       if (w.id === 'base' && Math.hypot(w.at.x - me.x, w.at.z - me.z) < 14) continue // label tidak menutup UAV di atas pad
       const inside = p.x > safe.left && p.x < safe.right && p.y > safe.top && p.y < safe.bottom
+      // Teks berada tepat di atas titik. Sisakan ruang untuk sayap dan bodi kendaraan.
+      if (inside && Math.abs(p.x - car.x) < 64 && Math.abs(p.y - 20 - car.y) < 34) continue
       if (!inside && !w.edge) continue
       const marker = this.marker(w.id)
       const cx = (safe.left + safe.right) / 2
       const cy = (safe.top + safe.bottom) / 2
+      const compact = !inside && innerWidth <= 640 && innerWidth > innerHeight
       let { x, y } = p
       if (!inside) {
         const k = Math.min((safe.width / 2) / Math.max(1, Math.abs(x - cx)), (safe.height / 2) / Math.max(1, Math.abs(y - cy)))
         marker.icon.style.transform = `rotate(${Math.atan2(x - cx, cy - y)}rad)`
         x = cx + (x - cx) * k
         y = cy + (y - cy) * k
+        if (compact) x = x < cx ? safe.left : safe.right
         // Menumpuk ke arah tengah layar. Arahnya tetap, karena arah yang berbalik di sekitar cy membuat putaran tanpa akhir.
         const step = y > cy ? -34 : 34
         while (pinned.some((q) => Math.abs(q.y - y) < 32 && Math.abs(q.x - x) < 160)) y += step
         // Bidang bebas bisa sangat sempit saat panel terbuka. Penanda yang jatuh di atas kendaraan tidak ditampilkan.
-        if (Math.hypot(x - car.x, y - car.y) < 46) continue
+        if (y < safe.top || y > safe.bottom || Math.hypot(x - car.x, y - car.y) < 46) continue
         pinned.push({ x, y })
       }
       seen.add(w.id)
       marker.el.dataset.edge = inside ? '' : x < cx ? 'left' : 'right'
       marker.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
-      text(marker.tag, inside ? w.text : `${w.text} ${Math.round(Math.hypot(w.at.x - me.x, w.at.z - me.z))} m`)
+      const name = compact && w.id.startsWith('n') ? w.id.toUpperCase() : w.text
+      text(marker.tag, inside ? w.text : `${name} ${Math.round(Math.hypot(w.at.x - me.x, w.at.z - me.z))} m`)
     }
     for (const [id, marker] of this.markers) marker.el.hidden = !seen.has(id)
   }
@@ -294,6 +303,7 @@ export class Hud {
     const actions = document.querySelector('.actions')!.getBoundingClientRect()
     // Dengan keyboard, tombol aksi berada di atas dek dan ikut dihindari. Dengan sentuh, tombol berada di dalam area jempol.
     const floor = actions.height && actions.bottom <= deck.top ? actions.top : deck.top
+    if (!portrait && innerWidth <= 760) return { left: 88, right: 0, top: 28, bottom: 0 }
     return portrait ? { left: 0, right: 0, top: top.bottom, bottom: innerHeight - floor } : { left: 0, right: 0, top: 0, bottom: 0 }
   }
 }

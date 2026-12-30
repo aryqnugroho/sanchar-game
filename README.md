@@ -68,6 +68,10 @@ Buka alamat **Network** yang tercetak dari browser ponsel. Selama perintah ini b
 
 ## Cara bermain
 
+Baru pertama bermain? Pilih **Training → Start Training** untuk mencoba First Signal. Kirim satu laporan dalam lima menit, lihat jalur paket dan waktu tempuhnya, lalu jawab kuis singkat. Latihan bisa diulang tanpa mengubah skor atau membuka sektor kampanye. Buka **Field Guide** dari Training atau Pause untuk melihat kontrol dan arti istilah seperti RSSI, SNR, PDR, dan ACK.
+
+Untuk memainkan kampanye, pilih **Start** atau **Mission Select**.
+
 1. **Pilih misi** dan pelajari petanya. Garis hijau adalah saran jalan UGV, garis biru putus-putus adalah penerbangan UAV ke posko. Tekan **Preview Route** untuk melihat alurnya, lalu **Deploy UGV**.
 2. **Dekati sensor.** Laporan masuk sendiri saat sinyal Wi-Fi cukup kuat. Bangunan dan bukit melemahkan sinyal, jadi posisi Anda berpengaruh.
 3. **Terbangkan UAV** untuk mengambil laporan dari UGV. Jika terhalang, naikkan UAV atau geser ke tempat terbuka.

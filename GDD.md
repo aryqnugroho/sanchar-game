@@ -76,6 +76,10 @@ Jalur barat mengikuti (45,202), (62,155), (54,130), (62,85), (108,88), (150,101)
 
 ### Tutorial kontekstual
 
+**Training · First Signal** dapat dipilih dari judul tanpa membuka sektor. Tim posko memerlukan satu laporan dalam lima menit. Pemain membawa UGV mengikuti panah ke sekolah, menunggu paket Wi-Fi, lalu menerbangkan multirotor untuk meneruskan cache lewat SiK. UAV dapat tetap di dekat posko untuk relay atau mendarat di pad. Pakai peta dan aturan radio M01. Laporan pertama dari sensor mana pun dalam buku server mengakhiri latihan. Skor dan progres kampanye tidak berubah.
+
+Petunjuk 1/3–3/3 mengikuti muatan dan kendaraan aktif, termasuk jika pemain menerbangkan UAV lebih dahulu. Peringatan energi dan hambatan tetap diutamakan. Buka Field Guide dari Training atau Pause untuk membaca istilah tanpa menghabiskan waktu. Kuis penutup membedakan CACHED dan DELIVERED. Jawaban keliru memberi petunjuk dan boleh dicoba kembali. Pemain dapat keluar atau langsung mencoba First Contact setelah menjawab benar.
+
 | Pemicu pertama | Petunjuk | Hilang ketika |
 |---|---|---|
 | Mulai | “Arahkan UGV ke sekolah atau klinik.” | UGV bergerak 5 m |

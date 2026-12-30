@@ -312,6 +312,13 @@ for (const [width, height] of [[1280, 720], [1024, 768], [1023, 768], [1100, 540
     if (touch) await page.locator('#context').tap(); else await page.locator('#context').click()
     await skip(page, 1200)
     await expect(page.locator('#loiter')).toBeVisible()
+    await expect.poll(() => page.evaluate(() => {
+      const button = document.querySelector('#loiter')!.getBoundingClientRect()
+      return [...document.querySelectorAll('.marker:not([hidden]) :is(i, span)')].some(el => {
+        const r = el.getBoundingClientRect()
+        return r.width && r.left < button.right && r.right > button.left && r.top < button.bottom && r.bottom > button.top
+      })
+    })).toBe(false)
     problems.uav = await inspectHud(page, touch)
     await page.screenshot({ path: `${SHOTS}/${tag}-hud.png` })
     for (const [id, name] of [['#telemetry', 'telemetry'], ['#minimap-button', 'map']] as const) {

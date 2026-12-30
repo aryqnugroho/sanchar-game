@@ -27,7 +27,7 @@ Setiap tiket harus memiliki kondisi awal, hasil teramati dan bukti pengujian. Gu
 
 ## Status
 
-Diperbarui 31 Desember 2026. Regresi terakhir: 113/113 uji unit, 36/36 uji browser (Chromium teremulasi), typecheck dan build lulus.
+Diperbarui 31 Desember 2026. Regresi terakhir mencakup 119/119 uji unit dan 38/38 uji browser (Chromium dengan emulasi layar dan sentuhan). Typecheck dan build lulus.
 
 | Tiket | Status | Bukti |
 |---|---|---|
@@ -39,6 +39,7 @@ Diperbarui 31 Desember 2026. Regresi terakhir: 113/113 uji unit, 36/36 uji brows
 | B05 | DONE | T08 dengan keyboard dan sentuhan potret, tata letak di 13 ukuran layar. Varian logo tanpa descriptor belum ada |
 | B06 | ACTIVE | Isyarat, jeda, senyap, dan puncak −1,86 dBFS teruji otomatis. Uji dengar manusia (T18) belum dilakukan |
 | B07 | ACTIVE | Regresi otomatis lulus. Uji ponsel fisik, sesi lima menit, dan uji lima pemain belum dilakukan |
+| UX-3 | DONE | Training First Signal sampai kuis dengan keyboard dan sentuhan, Field Guide, petunjuk sesuai kendaraan aktif, tata letak HUD lanskap, detail desa dan sungai, koreksi alarm SiK serta Retry. Uji training, shell, hints, scenery dan audio. Uji manusia tetap di B06–B07. |
 | C01 | DONE | T13 di tests/unit/flight.test.ts |
 | C02 | DONE | M02 dan M03 di tests/unit/missions.test.ts |
 | C03 | DONE | T15 dan dua pilihan UAV M05, juga diputar ulang di browser dengan jumlah event dan skor yang sama |
@@ -52,7 +53,7 @@ Kinerja M01 selama 10 detik, Chromium di komputer pengembang: menu dan mengemudi
 
 ## Berikutnya
 
-1. Uji dengar manusia dengan headphone dan speaker ponsel (B06), lalu sesi lima menit di ponsel fisik dan uji lima pemain baru (B07).
+1. Uji dengar manusia dengan headphone dan speaker ponsel (B06), lalu sesi lima menit di ponsel fisik dan uji lima pemain baru (B07). Catat berapa pemain yang menyelesaikan First Signal tanpa bantuan dalam 15 menit dan dapat membedakan CACHED dari DELIVERED.
 2. Minta pemain menilai laju, Boost, dan drift. Angkanya ada di src/vehicles.
 3. Kumpulkan data lapangan yang disebut di [RF_MODEL.md](RF_MODEL.md) untuk membuka C04.
 

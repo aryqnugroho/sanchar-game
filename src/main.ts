@@ -15,7 +15,7 @@ import { icons } from './ui/icons'
 import { PlayerInput, type Press } from './ui/input'
 import { LivePanel, type PanelKind } from './ui/panel'
 import { UGV_SHARE, drawPlan, placeLabels, planPoints, planStop } from './ui/plan'
-import { aboutScreen, briefingScreen, confirmScreen, controlsHelp, mapPanel, pauseScreen, reportScreen, selectScreen, settingsScreen, telemetryPanel, telemetryScreen, titleScreen, type Screen } from './ui/screens'
+import { aboutScreen, guideScreen, lessonScreen, trainingScreen, briefingScreen, confirmScreen, controlsHelp, mapPanel, pauseScreen, reportScreen, selectScreen, settingsScreen, telemetryPanel, telemetryScreen, titleScreen, type Screen } from './ui/screens'
 import { focusHop } from './ui/status'
 import { UAV_NAME, desc, label } from './ui/strings'
 import { applyTheme } from './ui/theme'
@@ -71,6 +71,7 @@ async function start(): Promise<void> {
   let cursor = 0
   let last: HintContext['last'] = {}
   let movedM = 0
+  let training = false
   let newBest = false
   let endsAt = 0
   const stepper = new FixedStepper()
@@ -111,6 +112,7 @@ async function start(): Promise<void> {
   let demo: { path: Point[], next: number } | null = null
 
   function startDemo(): void {
+    training = false
     if (demo) return
     mission = missions[0]!
     prepareRun('multirotor') // pilihan UAV pemain untuk misi lain tidak berubah
@@ -241,6 +243,7 @@ async function start(): Promise<void> {
   }
 
   function showBriefing(id: string): void {
+    training = false
     if (!isUnlocked(missions, data, id)) return
     mission = missions.find((m) => m.id === id)!
     if (!mission.uavOptions.includes(uav)) uav = mission.uavOptions[0]!
@@ -259,6 +262,10 @@ async function start(): Promise<void> {
     startDemo()
     show('select', () => selectScreen(missions, data))
   }
+  function showTraining(): void {
+    backTo = showTitle
+    show('training', () => trainingScreen(input.touch))
+  }
   const showSettings = () => {
     const back = mode === 'paused' ? showPause : showTitle
     backTo = back
@@ -273,7 +280,7 @@ async function start(): Promise<void> {
   function deploy(): void {
     prepareRun()
     overlay = 'Normal'
-    hud.start(mission, uav)
+    hud.start(mission, uav, training)
     hud.setOverlay(overlay)
     audio?.startRun()
     play()
@@ -306,6 +313,13 @@ async function start(): Promise<void> {
     if (mode !== 'paused') return
     audio?.resumeWorld()
     play()
+  }
+
+  function endTraining(): void {
+    panel.close()
+    halt()
+    mode = 'report'
+    show('lesson', () => lessonScreen(run, run.ledger.length ? 'quiz' : 'retry'))
   }
 
   function finish(): void {
@@ -360,6 +374,19 @@ async function start(): Promise<void> {
   })
 
   const actions: Record<string, (arg: string) => void> = {
+    training: showTraining,
+    practice: () => {
+      mission = missions[0]!
+      uav = 'multirotor'
+      training = true
+      deploy()
+    },
+    guide: () => {
+      backTo = mode === 'paused' ? showPause : showTraining
+      show('guide', () => guideScreen(mode === 'paused' ? uav : 'multirotor', input.touch))
+    },
+    answer: (arg) => show('lesson', () => lessonScreen(run, arg === 'server' ? 'correct' : 'again')),
+    campaign: () => showBriefing(missions[0]!.id),
     start: () => showBriefing((upNext() ?? missions[0]!).id),
     title: showTitle,
     select: showSelect,
@@ -443,7 +470,7 @@ async function start(): Promise<void> {
       movePlan({ x: plan.x + by.x, z: plan.z + by.z })
     } else if (e.key === 'Tab') {
       // Fokus tetap di dalam lembar yang terbuka.
-      const items = [...sheet.querySelectorAll<HTMLElement>('button:not(:disabled), input')].filter((x) => x.offsetParent !== null)
+      const items = [...sheet.querySelectorAll<HTMLElement>('button:not(:disabled), input, summary')].filter((x) => x.offsetParent !== null)
       const edge = e.shiftKey ? items[0] : items.at(-1)
       if (document.activeElement === edge || !sheet.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? items.at(-1) : items[0])?.focus() }
     }
@@ -519,7 +546,8 @@ async function start(): Promise<void> {
         movedM += Math.hypot(ugv.x - previous.ugv.x, ugv.z - previous.ugv.z)
       }
       consumeEvents()
-      if (run.outcome.status !== 'RUNNING') finish()
+      if (training && (run.ledger.length || run.outcome.status !== 'RUNNING')) endTraining()
+      else if (run.outcome.status !== 'RUNNING') finish()
     }
     if (mode === 'menu') driveDemo(dt)
     const s = run.snapshot()
@@ -541,7 +569,7 @@ async function start(): Promise<void> {
     hud.updateMarkers(s, (p, h) => view.project(p, h), safeArea())
     if (now >= hudDue) {
       hudDue = now + HUD_PERIOD_MS
-      hud.update(s, mode === 'playing' ? selectHint(s, { mission, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null)
+      hud.update(s, mode === 'playing' ? selectHint(s, { mission, training, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null)
       layout()
     }
     panel.update(now)
@@ -565,16 +593,24 @@ async function start(): Promise<void> {
   function safeArea(): DOMRect {
     const free = freeArea()
     const portrait = innerHeight > innerWidth
+    // Tombol keyboard dapat naik di atas dek. Penanda berhenti sebelum tombol,
+    // tanpa menggeser kamera setiap kali aksi tersedia.
+    const actions = document.querySelector('.actions')!.getBoundingClientRect()
+    const floor = !input.touch && actions.height ? actions.top - 22 : innerHeight
     if (panel.kind) {
       const hint = document.getElementById('hint')!
       const [x, y] = [free.left + 30, Math.max(free.top + 40, hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 20)]
-      return new DOMRect(x, y, Math.max(60, innerWidth - free.right - 30 - x), Math.max(60, innerHeight - free.bottom - 30 - y))
+      return new DOMRect(x, y, Math.max(60, innerWidth - free.right - 30 - x), Math.max(0, Math.min(floor, innerHeight - free.bottom - 30) - y))
     }
     const side = portrait ? 26 : Math.min(innerWidth * 0.3, 380)
     const hint = document.getElementById('hint')!
-    const top = Math.max(free.top + (portrait ? 128 : 92), hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 24)
-    const right = Math.max(side, free.right + (panel.kind ? 40 : 0))
-    return new DOMRect(side, top, innerWidth - side - right, innerHeight - top - free.bottom - (portrait ? 24 : 120))
+    const top = Math.max(portrait ? free.top + 128 : 92, hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 24)
+    const bottom = Math.min(floor, innerHeight - free.bottom - (portrait ? 24 : innerHeight < 400 ? 100 : 120))
+    // Pada lanskap pendek, sisakan ruang untuk lingkar panah di antara kedua panel.
+    const narrow = !portrait && innerWidth <= 640
+    const left = narrow ? document.querySelector('.mission')!.getBoundingClientRect().right + 20 : side
+    const right = narrow ? document.querySelector('.tool-row')!.getBoundingClientRect().left - 20 : innerWidth - side
+    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
   }
 
   showTitle()

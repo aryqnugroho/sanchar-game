@@ -162,12 +162,14 @@ export const reportText: Record<NodeId, string> = {
 
 export const hint = {
   startKeyboard: 'Tekan W untuk melaju, A dan D untuk belok, Shift untuk Boost. Ikuti penanda menuju sensor terdekat.',
-  startTouch: 'Geser joystick ke arah tujuan dan tahan Boost untuk melesat. Ikuti penanda menuju sensor terdekat.',
+  startTouch: 'Ikuti panah dengan joystick. Tahan Boost untuk melesat.',
   wait: 'Sensor terhubung. Tunggu paket valid. Anda tetap bisa bergerak.',
   stale: 'Koneksi berubah. Laporan terakhir masih tersimpan di UGV.',
   blocked: 'Bangunan menghalangi jalur sinyal. Laporan terakhir masih tersimpan di UGV.',
   launchKeyboard: 'Laporan ada di UGV. Tekan V untuk beralih ke UAV, lalu F untuk lepas landas.',
   launchTouch: 'Laporan ada di UGV. Pilih UAV, lalu Take Off untuk menerimanya dari udara.',
+  takeOffKeyboard: 'Tekan F untuk lepas landas dan menerima laporan lewat SiK.',
+  takeOffTouch: 'Ketuk Take Off untuk menerima laporan lewat SiK.',
   sikBlocked: 'Penghalang menutup jalur ke UGV. Naikkan UAV atau geser ke sisi terbuka.',
   sikLost: 'Belum ada paket baru dari UGV. Dekati UGV dengan UAV.',
   carry: 'Laporan sudah ada di UAV. Dekati posko atau mendarat untuk menyerahkannya.',
