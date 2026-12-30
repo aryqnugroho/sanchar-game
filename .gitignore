@@ -1,0 +1,27 @@
+# Hasil build dan pengujian
+node_modules/
+dist/
+dist-test/
+test-results/
+playwright-report/
+.vitest/
+*.log
+
+# Lokal: bukti audit, arsip dokumen, dan catatan alat
+artifacts/
+.claude/
+.playwright-mcp/
+graphify-out/
+
+# Data riset tidak pernah masuk repo publik
+tools/calibration/data/
+tools/calibration/report.json
+*.sqlite*
+*.db
+
+# Rahasia
+.env*
+*.pem
+*.key
+*.p12
+ota_key*

@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "assets": [
+    {
+      "id": "brand-lockup",
+      "category": "brand",
+      "source": "SANCHAR research repo, asset/logo&typogragh.png, revision 022a0f3",
+      "owner": "SANCHAR project",
+      "permission": "Master resmi menurut PRODUCT.md dan asset/SANCHAR_VISUAL_IDENTITY.md pada repo riset",
+      "masterSha256": "03ee11fe70326c954a2b15e4b501be162a8befad6ca9620243b819db588aa338",
+      "outputSha256": "03ee11fe70326c954a2b15e4b501be162a8befad6ca9620243b819db588aa338",
+      "format": "PNG 1448x1086 RGB",
+      "bytes": 1041340,
+      "status": "REVIEW",
+      "notes": "Salinan identik per byte, disimpan sebagai acuan dan tidak ikut dibundel. Master memuat descriptor Wireless Response Network.",
+      "repoPath": "content/brand/sanchar-lockup.png"
+    },
+    {
+      "id": "brand-lockup-white",
+      "category": "brand",
+      "runtimePath": "assets/brand/sanchar-lockup-white.png",
+      "source": "Turunan mekanis dari brand-lockup",
+      "owner": "SANCHAR project",
+      "permission": "Varian putih untuk bidang gelap diatur dalam asset/SANCHAR_VISUAL_IDENTITY.md pada repo riset",
+      "masterSha256": "03ee11fe70326c954a2b15e4b501be162a8befad6ca9620243b819db588aa338",
+      "outputSha256": "c60181635ad5490d3f1c758ff9c035af773b8153bd5fca4d76d1cffcc5256c27",
+      "format": "PNG 1448x1086 LA",
+      "bytes": 71981,
+      "status": "REVIEW",
+      "notes": "Hitam menjadi putih dan kertas putih menjadi transparan (alpha = 248 - luminans, diskalakan). Bentuk, proporsi, dan descriptor tidak berubah. Repo riset belum memiliki berkas varian putih resmi, jadi ganti bila berkas itu tersedia."
+    },
+    {
+      "id": "brand-symbol-favicon",
+      "category": "brand",
+      "runtimePath": "assets/brand/sanchar-symbol-96.png",
+      "source": "SANCHAR research repo, asset/logo.png, revision 022a0f3",
+      "owner": "SANCHAR project",
+      "permission": "Sama dengan brand-lockup",
+      "masterSha256": "153e42d3a7d8ae8613c3d903f23cd7fbe66716736f90f4a0b627672626e750eb",
+      "outputSha256": "90ffeca206623fd18c61381900fdf2d2120e9af38fdfe41272eb08e69095160d",
+      "format": "PNG 96x96 RGB",
+      "bytes": 4007,
+      "status": "REVIEW",
+      "notes": "Hanya diperkecil (Lanczos) untuk ikon tab, tanpa perubahan bentuk atau warna. Disematkan sebagai data URI di index.html agar tidak diminta ulang saat offline."
+    },
+    {
+      "id": "vehicle-icons",
+      "category": "icon",
+      "source": "SANCHAR research repo, dashboard/frontend/icons.js (ugv, uav), revision 022a0f3",
+      "owner": "SANCHAR project",
+      "permission": "Keluarga ikon milik proyek yang sama menurut PRODUCT.md dan asset/SANCHAR_VISUAL_IDENTITY.md. Berkas lisensi terpisah tidak ditemukan",
+      "status": "REVIEW",
+      "notes": "Geometri disalin utuh ke src/ui/icons.ts dengan viewBox 24, garis 1,75, dan currentColor. Ikon UGV resmi menggambarkan rover beroda rantai, sedangkan model UGV di game beroda. Sumber tidak memiliki ikon fixed-wing, sehingga ikon fixed-wing tetap orisinal game."
+    },
+    {
+      "id": "font-inter",
+      "category": "font",
+      "source": "npm @fontsource-variable/inter 6.0.1",
+      "license": "OFL-1.1",
+      "status": "APPROVED"
+    },
+    {
+      "id": "font-jetbrains-mono",
+      "category": "font",
+      "source": "npm @fontsource-variable/jetbrains-mono 6.0.1",
+      "license": "OFL-1.1",
+      "status": "APPROVED"
+    },
+    {
+      "id": "world-models",
+      "category": "model",
+      "source": "Geometri prosedural orisinal di src/rendering (models.ts, vehicles.ts, ground.ts, world.ts)",
+      "owner": "SANCHAR Game",
+      "status": "REVIEW",
+      "notes": "UGV, multirotor, fixed-wing, bangunan retak, puing, tenda, sensor, bukit teras, sungai, sawah, dan vegetasi untuk M01 sampai M05. Tidak memakai berkas GLB."
+    },
+    {
+      "id": "audio-procedural",
+      "category": "audio",
+      "source": "Disintesis saat runtime oleh Web Audio di src/audio (synth.ts, engine.ts)",
+      "owner": "SANCHAR Game",
+      "status": "REVIEW",
+      "notes": "Musik 72 BPM 16 birama, motor, angin, dan isyarat. Tidak memakai rekaman atau sampel pihak ketiga. Belum melalui uji dengar manusia."
+    }
+  ]
+}

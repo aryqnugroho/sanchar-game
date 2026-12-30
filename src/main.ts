@@ -1,0 +1,603 @@
+import '@fontsource-variable/inter'
+import '@fontsource-variable/jetbrains-mono'
+import './ui/style.css'
+import { missions, profiles } from '../content/missions'
+import { AudioEngine, measurePeak } from './audio/engine'
+import { FixedStepper } from './core/clock'
+import { Run, type Poses } from './core/run'
+import type { Hop, SimEvent, UavType } from './core/types'
+import { GameView, type Overlay } from './rendering/view'
+import { SaveStore, applyResult, defaults, isUnlocked, type Graphics, type Settings } from './storage/save'
+import { download, scoreKey, summarize, toCsv, toJson } from './telemetry/export'
+import { selectHint, type HintContext } from './ui/hints'
+import { Hud } from './ui/hud'
+import { icons } from './ui/icons'
+import { PlayerInput, type Press } from './ui/input'
+import { LivePanel, type PanelKind } from './ui/panel'
+import { UGV_SHARE, drawPlan, placeLabels, planPoints, planStop } from './ui/plan'
+import { aboutScreen, briefingScreen, confirmScreen, controlsHelp, mapPanel, pauseScreen, reportScreen, selectScreen, settingsScreen, telemetryPanel, telemetryScreen, titleScreen, type Screen } from './ui/screens'
+import { focusHop } from './ui/status'
+import { UAV_NAME, desc, label } from './ui/strings'
+import { applyTheme } from './ui/theme'
+import type { Mission, Point } from './world/level'
+import { initPhysics } from './world/physics'
+import { planRoute } from './world/route'
+
+const HUD_PERIOD_MS = 100
+const END_DELAY_MS = 1100
+const PREVIEW_MS = 7500
+const OVERLAYS: readonly Overlay[] = ['Normal', 'Coverage', 'Network']
+type PauseReason = 'manual' | 'hidden' | 'stall' | 'context'
+const PAUSE_TEXT: Record<PauseReason, string> = { manual: desc.pauseManual, hidden: desc.pauseHidden, stall: desc.pauseStall, context: desc.pauseContext }
+
+/** Tombol panah menggeser rencana misi. Nilainya arah geser kertas. */
+const PAN: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [1, 0], ArrowRight: [-1, 0] }
+
+function showFatal(title: string, reason: string): void {
+  document.body.innerHTML = `<main class="fatal"><h1 lang="en">${title}</h1><p>${reason}</p></main>`
+}
+
+async function start(): Promise<void> {
+  const root = document.documentElement
+  applyTheme(root)
+  const canvas = document.getElementById('world') as HTMLCanvasElement
+  const ui = document.getElementById('ui')!
+  const coarse = matchMedia('(pointer: coarse)').matches
+  const store = await SaveStore.open(defaults(matchMedia('(prefers-reduced-motion: reduce)').matches, coarse ? 'Medium' : 'High'))
+  const { data } = store
+  const { settings } = data
+
+  let view: GameView
+  try {
+    view = new GameView(canvas, () => settings.reducedMotion)
+  } catch (error) {
+    console.error(error)
+    return showFatal(label.unsupported, desc.unsupported)
+  }
+  // Font HUD ikut dimuat di awal agar sesi tetap utuh bila internet putus setelah halaman terbuka.
+  const glyphs = 'Aa0 .,·−–×→°≤…’“”'
+  await Promise.all([initPhysics(), ...["'Inter Variable'", "'JetBrains Mono Variable'"].map((family) => document.fonts.load(`16px ${family}`, glyphs).catch(() => []))])
+  view.setQuality(settings.graphics)
+
+  // ---------- Keadaan aplikasi ----------
+  type Mode = 'menu' | 'playing' | 'paused' | 'ending' | 'report'
+  let mode: Mode = 'menu'
+  let mission: Mission = missions[0]!
+  let uav: UavType = 'multirotor'
+  let runCount = 0
+  let run!: Run
+  let previous!: Poses
+  let overlay: Overlay = 'Normal'
+  let cursor = 0
+  let last: HintContext['last'] = {}
+  let movedM = 0
+  let newBest = false
+  let endsAt = 0
+  const stepper = new FixedStepper()
+  const hud = new Hud(ui)
+  const panel = new LivePanel(document.getElementById('hud')!, () => layout())
+
+  // ---------- Audio, dibuat setelah interaksi pertama ----------
+  let audio: AudioEngine | null = null
+  let audioContext: AudioContext | null = null
+  const unlock = () => {
+    try {
+      if (!audioContext) {
+        audioContext = new AudioContext({ latencyHint: 'interactive' })
+        audio = new AudioEngine(audioContext)
+        audio.applySettings(settings)
+      }
+      if (audioContext.state !== 'running') void audioContext.resume()
+    } catch (error) {
+      console.warn('Audio tidak tersedia', error) // permainan tetap berjalan dengan indikator visual
+    }
+  }
+  for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, unlock, { capture: true })
+
+  function prepareRun(type = uav): void {
+    demo = null
+    panel.close()
+    run?.dispose()
+    run = new Run({ mission, uav: type, profiles, runId: `${Date.now().toString(36)}-${++runCount}` })
+    previous = run.poses()
+    cursor = 0
+    last = {}
+    movedM = 0
+    newBest = false
+    view.load(mission.level, type, mission.uavOptions.includes('fixedwing'))
+  }
+
+  // ---------- Latar menu: UGV berkeliling desa M01 dengan simulasi yang sama seperti permainan ----------
+  let demo: { path: Point[], next: number } | null = null
+
+  function startDemo(): void {
+    if (demo) return
+    mission = missions[0]!
+    prepareRun('multirotor') // pilihan UAV pemain untuk misi lain tidak berubah
+    const road = (id: string) => mission.level.roads.find((r) => r.id === id)!.points
+    demo = { path: [...road('west').slice(1), ...road('east').toReversed().slice(1)], next: 0 }
+  }
+
+  function driveDemo(dt: number): void {
+    if (!demo || settings.reducedMotion) return
+    if (run.outcome.status !== 'RUNNING') { demo = null; return startDemo() }
+    const ticks = stepper.advance(dt)
+    if (ticks === 'stall') return
+    for (let i = 0; i < ticks; i++) {
+      const { ugv } = run.poses()
+      const at = demo.path[demo.next]!
+      const d = Math.hypot(at.x - ugv.x, at.z - ugv.z)
+      if (d < 7) demo.next = (demo.next + 1) % demo.path.length
+      previous = run.poses()
+      run.enqueue({ type: 'control', input: { frame: 'world', x: ((at.x - ugv.x) / d) * 0.78, y: (-(at.z - ugv.z) / d) * 0.78, climb: 0, brake: false } })
+      run.step()
+    }
+    consumeEvents(false)
+  }
+
+  // ---------- Rencana misi pada Briefing ----------
+  let plan: { x: number, z: number, extent: number, moved: boolean, startMs: number | null, drawn: string } | null = null
+  const planCanvas = document.createElement('canvas')
+  planCanvas.id = 'plan'
+  planCanvas.hidden = true
+
+  /** Selama pratinjau kamera mendekat ke perjalanan UGV, lalu mundur untuk memperlihatkan penerbangan ke posko. */
+  const fitPlan = () => {
+    const progress = plan?.startMs ? (performance.now() - plan.startMs) / PREVIEW_MS : -1
+    return view.fit(planPoints(mission, planRoute(mission), !(progress > 0 && progress < UGV_SHARE - 0.06)))
+  }
+  const limitExtent = (e: number) => Math.max(50, Math.min(mission.level.size * 1.5, e))
+
+  function movePlan(to: Point, extent = plan!.extent): void {
+    const { size } = mission.level
+    Object.assign(plan!, { x: Math.max(0, Math.min(size, to.x)), z: Math.max(0, Math.min(size, to.z)), extent: limitExtent(extent), moved: true })
+  }
+
+  function paintPlan(now: number): void {
+    if (!plan) return
+    const progress = plan.startMs === null || now < plan.startMs ? null : (now - plan.startMs) / PREVIEW_MS
+    if (progress !== null && progress > 1.12) plan.startMs = null
+    if (progress !== null && !plan.moved) Object.assign(plan, fitPlan())
+    const project = (p: Point) => view.project(p)
+    const [a, b] = [project({ x: 0, z: 0 }), project({ x: 100, z: 100 })]
+    const key = [a.x, a.y, b.x, b.y, innerWidth, innerHeight].map((v) => v.toFixed(1)).join() + (progress === null ? '' : now)
+    if (key === plan.drawn) return
+    plan.drawn = key
+    const stop = drawPlan(planCanvas, project, mission, planRoute(mission), progress === null ? null : Math.min(1, progress))
+    placeLabels(sheet.querySelectorAll<HTMLElement>('[data-label]'), project, mission, sheet.querySelector('.plan-top')!.getBoundingClientRect().bottom - 30, sheet.querySelector('.plan-bottom')!.getBoundingClientRect().top + 34)
+    sheet.querySelectorAll<HTMLElement>('[data-stop]').forEach((li) => { li.dataset.now = String(li.dataset.stop === stop) })
+  }
+
+  // ---------- Layar ----------
+  const shade = document.createElement('div')
+  shade.id = 'shade'
+  const sheet = document.createElement('main')
+  sheet.id = 'sheet'
+  ui.append(planCanvas, shade, sheet)
+  let build: (() => Screen) | null = null
+  let backTo: () => void = showTitle
+  let returnFocus: HTMLElement | null = null
+
+  function show(name: string, make: () => Screen): void {
+    if (sheet.hidden) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    build = make
+    const screen = make()
+    if (name !== 'briefing') plan = null
+    planCanvas.hidden = name !== 'briefing'
+    sheet.dataset.kind = screen.kind
+    sheet.dataset.name = name
+    sheet.setAttribute('role', 'dialog')
+    sheet.setAttribute('aria-modal', 'true')
+    sheet.setAttribute('aria-label', screen.title)
+    sheet.innerHTML = screen.html
+    sheet.hidden = false
+    shade.hidden = screen.kind !== 'dialog'
+    document.getElementById('hud')!.inert = true
+    sheet.scrollTop = 0
+    screen.mount?.(sheet)
+    frameMenu()
+    const first = sheet.querySelector<HTMLElement>('.primary') ?? sheet.querySelector<HTMLElement>('button')
+    first?.focus({ preventScroll: true })
+  }
+
+  const refresh = () => { if (build && !sheet.hidden) build().mount?.(sheet) }
+
+  function hideSheet(): void {
+    sheet.hidden = shade.hidden = planCanvas.hidden = true
+    plan = null
+    sheet.innerHTML = ''
+    build = null
+    document.getElementById('hud')!.inert = false
+    // Tombol HUD yang dibuka dengan keyboard mendapat fokusnya lagi. Selain itu dunia yang memegang kendali.
+    const target = returnFocus?.closest('#hud') ? returnFocus : canvas
+    target.focus({ preventScroll: true })
+  }
+
+  /** Menggeser pusat kamera ke bagian layar yang tidak tertutup lembar atau HUD. */
+  function frameMenu(): void {
+    if (mode === 'menu') {
+      if (plan) {
+        const box = (selector: string) => sheet.querySelector(selector)!.getBoundingClientRect()
+        view.setInsets({ left: 24, right: 76, top: box('.plan-top').bottom + 8, bottom: innerHeight - box('.plan-bottom').top - 24 })
+        if (!plan.moved) Object.assign(plan, fitPlan())
+        return
+      }
+      // Judul mengisi layar, sehingga ruang yang terpakai dihitung dari kolom isinya.
+      const r = (sheet.querySelector('.cover') ?? sheet).getBoundingClientRect()
+      const wide = r.width < innerWidth * 0.95
+      view.setInsets({ left: wide ? r.right : 0, right: 0, top: 0, bottom: wide ? 0 : Math.min(r.height, innerHeight * 0.85) })
+    } else {
+      const free = freeArea()
+      // Potret: kendaraan sedikit di bawah tengah agar tidak tertimpa petunjuk dan penanda di atas.
+      view.setInsets({ ...free, top: free.top + (innerHeight > innerWidth ? 64 : 0) })
+    }
+  }
+
+  function showTitle(): void {
+    mode = 'menu'
+    hud.hide()
+    startDemo()
+    show('title', () => titleScreen(data, store.state, upNext(), missions[0]!))
+  }
+
+  function showBriefing(id: string): void {
+    if (!isUnlocked(missions, data, id)) return
+    mission = missions.find((m) => m.id === id)!
+    if (!mission.uavOptions.includes(uav)) uav = mission.uavOptions[0]!
+    mode = 'menu'
+    hud.hide()
+    prepareRun()
+    plan = { x: 0, z: 0, extent: 300, moved: false, startMs: settings.reducedMotion ? null : performance.now() + 500, drawn: '' }
+    show('briefing', () => briefingScreen(mission, uav, input.touch))
+  }
+
+  const upNext = () => missions.find((m) => isUnlocked(missions, data, m.id) && !data.completed.includes(m.id))
+
+  const showSelect = () => {
+    mode = 'menu'
+    hud.hide()
+    startDemo()
+    show('select', () => selectScreen(missions, data))
+  }
+  const showSettings = () => {
+    const back = mode === 'paused' ? showPause : showTitle
+    backTo = back
+    show('settings', () => settingsScreen(settings))
+  }
+  let pauseReason: PauseReason = 'manual'
+  const showPause = () => show('pause', () => pauseScreen(mission, PAUSE_TEXT[pauseReason]))
+  const showReport = () => show('report', () => reportScreen({ run, mission, newBest, data, hasNext: nextMission() !== undefined }))
+  const nextMission = () => missions[missions.indexOf(mission) + 1]
+
+  // ---------- Alur permainan ----------
+  function deploy(): void {
+    prepareRun()
+    overlay = 'Normal'
+    hud.start(mission, uav)
+    hud.setOverlay(overlay)
+    audio?.startRun()
+    play()
+  }
+
+  function play(): void {
+    mode = 'playing'
+    hideSheet()
+    stepper.reset()
+    lastFrame = null
+    input.enabled = true
+    layout()
+  }
+
+  function halt(): void {
+    input.clear()
+    input.enabled = false
+    mode = 'paused'
+    audio?.pauseWorld()
+  }
+
+  function pause(reason: PauseReason): void {
+    if (mode !== 'playing') return
+    halt()
+    pauseReason = reason
+    showPause()
+  }
+
+  function resume(): void {
+    if (mode !== 'paused') return
+    audio?.resumeWorld()
+    play()
+  }
+
+  function finish(): void {
+    panel.close()
+    input.clear()
+    input.enabled = false
+    mode = 'ending'
+    endsAt = performance.now() + (settings.reducedMotion ? 300 : END_DELAY_MS)
+    if (run.outcome.status === 'COMPLETE') {
+      const { total, rank } = run.score()
+      newBest = applyResult(data, mission.id, scoreKey(run), { total, rank, elapsedMs: run.snapshot().timeMs, badge: run.badge() })
+      void store.write()
+    }
+  }
+
+  /** Peta dan telemetri terbuka di samping permainan yang tetap berjalan. Tombol yang sama menutupnya. */
+  function togglePanel(kind: PanelKind, hop?: Hop): void {
+    if (mode !== 'playing') return
+    if (panel.kind === kind && !hop) return panel.close()
+    panel.open(kind, kind === 'map' ? mapPanel(mission, run) : telemetryPanel(run, hop))
+  }
+
+  function press(p: Press): void {
+    if (mode !== 'playing') return
+    switch (p) {
+      case 'switch':
+        input.clear()
+        run.enqueue({ type: 'switch' })
+        break
+      case 'context': run.enqueue({ type: 'context' }); break
+      case 'loiter': run.enqueue({ type: 'loiter' }); break
+      case 'overlay':
+        overlay = OVERLAYS[(OVERLAYS.indexOf(overlay) + 1) % OVERLAYS.length]!
+        hud.setOverlay(overlay)
+        break
+      case 'pause': pause('manual'); break
+      case 'map': case 'telemetry': togglePanel(p); break
+      case 'close': if (panel.kind) panel.close(); else pause('manual')
+    }
+  }
+
+  const input = new PlayerInput({
+    ...hud.controls,
+    vehicle: () => { const s = run.snapshot(); return s.active === 'ugv' ? 'ugv' : s.uav.type },
+    onControl: (control) => run.enqueue({ type: 'control', input: control }),
+    onPress: press,
+  })
+  hud.bind({
+    pause: () => press('pause'), map: () => press('map'), telemetry: () => press('telemetry'), link: () => togglePanel('telemetry', focusHop(run.snapshot())), overlay: () => press('overlay'),
+    context: () => press('context'), loiter: () => press('loiter'),
+    pick: (v) => { if (run.snapshot().active !== v) press('switch') },
+  })
+
+  const actions: Record<string, (arg: string) => void> = {
+    start: () => showBriefing((upNext() ?? missions[0]!).id),
+    title: showTitle,
+    select: showSelect,
+    briefing: showBriefing,
+    about: () => { backTo = showTitle; show('about', aboutScreen) },
+    settings: showSettings,
+    back: () => backTo(),
+    'choose-uav': (arg) => {
+      uav = arg as UavType
+      prepareRun()
+      sheet.querySelectorAll<HTMLElement>('[data-action="choose-uav"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arg === arg)))
+      sheet.querySelector('[data-help]')!.innerHTML = controlsHelp(uav, input.touch)
+      const flight = sheet.querySelector('[data-stop="base"]')!
+      flight.querySelector('i')!.innerHTML = icons[uav]
+      flight.querySelector('small')!.textContent = UAV_NAME[uav]
+    },
+    look: (arg) => { if (plan) movePlan(planStop(mission, arg), Math.min(plan.extent, Math.max(120, mission.level.size * 0.12))) },
+    zoom: (arg) => { if (plan) arg === 'fit' ? Object.assign(plan, fitPlan(), { moved: false }) : movePlan(plan, plan.extent * (arg === 'in' ? 0.68 : 1.47)) },
+    preview: () => { if (plan) Object.assign(plan, { moved: false, startMs: performance.now() }) },
+    deploy,
+    resume,
+    retry: deploy,
+    next: () => showBriefing(nextMission()!.id),
+    'ask-exit': () => { backTo = showPause; show('confirm', () => confirmScreen(label.exit, desc.exitConfirm, 'exit', label.exit)) },
+    exit: showSelect,
+    'ask-reset': () => { const again = showSettings; backTo = () => again(); show('confirm', () => confirmScreen(label.reset, desc.resetConfirm, 'reset', label.reset)) },
+    reset: () => {
+      void store.resetProgress()
+      showSettings()
+      note(desc.resetDone)
+    },
+    graphics: (arg) => {
+      settings.graphics = arg as Graphics
+      view.setQuality(settings.graphics)
+      void store.write()
+      sheet.querySelectorAll<HTMLElement>('[data-action="graphics"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arg === arg)))
+    },
+    'replay-tutorial': () => { setSetting('tutorial', true); showSettings(); note('Petunjuk akan tampil lagi selama misi.') },
+    'report-telemetry': () => show('telemetry', () => telemetryScreen(run)),
+    report: showReport,
+    export: (arg) => download(run, arg as 'json' | 'csv'),
+  }
+
+  function note(message: string): void {
+    const el = document.getElementById('settings-note')
+    if (el) { el.textContent = message; el.hidden = false }
+  }
+
+  function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
+    settings[key] = value
+    audio?.applySettings(settings)
+    void store.write()
+  }
+
+  sheet.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest<HTMLElement>('[data-action]')
+    if (!b) return
+    audio?.play('ui')
+    actions[b.dataset.action!]!(b.dataset.arg ?? '')
+  })
+  sheet.addEventListener('input', (e) => {
+    const el = e.target as HTMLInputElement
+    const key = el.dataset.setting as keyof Settings | undefined
+    if (!key) return
+    if (el.type === 'checkbox') setSetting(key as 'mute', el.checked)
+    else {
+      setSetting(key as 'master', Number(el.value) / 100)
+      el.parentElement!.querySelector('output')!.textContent = `${el.value}%`
+    }
+  })
+  addEventListener('keydown', (e) => {
+    root.dataset.keys = ''
+    if (sheet.hidden) return
+    if (e.key === 'Escape') {
+      const target = sheet.querySelector<HTMLElement>('[data-action="back"], .back, [data-action="resume"]')
+      if (target) { e.preventDefault(); e.stopImmediatePropagation(); target.click() }
+    } else if (plan && PAN[e.code] && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault()
+      const step = Math.min(innerWidth, innerHeight) * 0.12
+      const by = view.drag(PAN[e.code]![0] * step, PAN[e.code]![1] * step, plan.extent)
+      movePlan({ x: plan.x + by.x, z: plan.z + by.z })
+    } else if (e.key === 'Tab') {
+      // Fokus tetap di dalam lembar yang terbuka.
+      const items = [...sheet.querySelectorAll<HTMLElement>('button:not(:disabled), input')].filter((x) => x.offsetParent !== null)
+      const edge = e.shiftKey ? items[0] : items.at(-1)
+      if (document.activeElement === edge || !sheet.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? items.at(-1) : items[0])?.focus() }
+    }
+  }, { capture: true })
+
+  // ---------- Menggeser rencana misi langsung pada dunia 3D ----------
+  const fingers = new Map<number, { x: number, y: number }>()
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!plan) return
+    canvas.setPointerCapture(e.pointerId)
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    const from = fingers.get(e.pointerId)
+    if (!plan || !from) return
+    const spread = () => { const [a, b] = [...fingers.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0 }
+    const before = spread()
+    // Dengan dua jari, titik tengahnya bergerak setengah dari satu jari.
+    const by = view.drag((e.clientX - from.x) / fingers.size, (e.clientY - from.y) / fingers.size, plan.extent)
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const after = spread()
+    movePlan({ x: plan.x + by.x, z: plan.z + by.z }, before > 0 && after > 0 ? plan.extent * (before / after) : plan.extent)
+  })
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(type, (e) => fingers.delete(e.pointerId))
+  canvas.addEventListener('wheel', (e) => {
+    if (!plan) return
+    e.preventDefault()
+    movePlan(plan, plan.extent * Math.exp(Math.max(-120, Math.min(120, e.deltaY)) * 0.0022))
+  }, { passive: false })
+
+  // ---------- Peristiwa perangkat ----------
+  addEventListener('blur', () => pause('hidden'))
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause('hidden') })
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); pause('context') })
+  addEventListener('contextmenu', (e) => { if (!sheet.contains(e.target as Node)) e.preventDefault() })
+
+  /** Potret dan lanskap sama-sama dapat dimainkan, sehingga rotasi hanya menata ulang layar. */
+  function layout(): void {
+    root.style.setProperty('--below', `${document.querySelector('.mission')!.getBoundingClientRect().bottom}px`)
+    root.toggleAttribute('data-panel', panel.kind !== null)
+    const box = panel.el.getBoundingClientRect()
+    root.style.setProperty('--panel-w', `${innerWidth > innerHeight && panel.kind ? innerWidth - box.left : 0}px`)
+    root.style.setProperty('--panel-b', `${box.bottom}px`)
+    frameMenu()
+  }
+  new ResizeObserver(() => { view.resize(); layout(); refresh(); if (plan) plan.drawn = '' }).observe(canvas)
+
+  // ---------- Bingkai ----------
+  let lastFrame: number | null = null
+  let hudDue = 0
+
+  /** heard false dipakai latar menu, yang tidak berbunyi. */
+  function consumeEvents(heard = true): void {
+    for (; cursor < run.events.length; cursor++) {
+      const e: SimEvent = run.events[cursor]!
+      last[e.kind] = e
+      view.onEvent(e)
+      if (heard) audio?.onEvent(e)
+    }
+  }
+
+  function frame(now: number): void {
+    requestAnimationFrame(frame)
+    const dt = lastFrame === null ? 0 : now - lastFrame
+    lastFrame = now
+    if (mode === 'playing') {
+      const ticks = stepper.advance(dt)
+      if (ticks === 'stall') pause('stall')
+      else for (let i = 0; i < ticks; i++) {
+        previous = run.poses()
+        run.step()
+        const { ugv } = run.poses()
+        movedM += Math.hypot(ugv.x - previous.ugv.x, ugv.z - previous.ugv.z)
+      }
+      consumeEvents()
+      if (run.outcome.status !== 'RUNNING') finish()
+    }
+    if (mode === 'menu') driveDemo(dt)
+    const s = run.snapshot()
+    const active = mode === 'playing' || mode === 'ending'
+    const moving = active || demo !== null
+    const { spawn } = mission.level
+    view.render({
+      run, snapshot: s, previous, alpha: moving ? stepper.alpha : 1, dtMs: moving || plan ? Math.min(dt, 100) : 0, overlay,
+      menuFocus: mode !== 'menu' ? null
+        : plan ? { x: plan.x, z: plan.z, shot: 'plan', extent: plan.extent, glide: !plan.moved }
+        : settings.reducedMotion ? { x: spawn.x + 5, z: spawn.z - (innerHeight > innerWidth ? 4 : 23), shot: 'title' }
+        : { ...ahead(s.ugv), shot: 'title' },
+    })
+    audio?.update(active ? s : null)
+    audio?.schedule()
+    paintPlan(now)
+    if (mode === 'menu') return
+    if (mode === 'ending' && now >= endsAt) { mode = 'report'; showReport() }
+    hud.updateMarkers(s, (p, h) => view.project(p, h), safeArea())
+    if (now >= hudDue) {
+      hudDue = now + HUD_PERIOD_MS
+      hud.update(s, mode === 'playing' ? selectHint(s, { mission, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null)
+      layout()
+    }
+    panel.update(now)
+  }
+
+  /** Latar menu melihat sedikit ke depan UGV. */
+  const ahead = (u: { x: number, z: number, heading: number }): Point => ({ x: u.x + Math.sin(u.heading) * 9, z: u.z - Math.cos(u.heading) * 9 })
+
+  /** Bidang yang tidak tertutup HUD maupun panel peta atau telemetri. */
+  function freeArea() {
+    const free = hud.freeArea()
+    if (!panel.kind) return free
+    const box = panel.el.getBoundingClientRect()
+    if (innerHeight > innerWidth) return { ...free, top: Math.max(free.top, box.bottom) }
+    const status = document.querySelector('.mission')!.getBoundingClientRect()
+    // Pada ponsel sempit, sela di antara kedua panel terlalu kecil, jadi kendaraan pindah ke bawah panel misi.
+    const room = box.left - status.right > 90 ? { left: status.right } : { left: status.right / 2, top: status.bottom, bottom: innerHeight - document.querySelector('.deck')!.getBoundingClientRect().top }
+    return { ...free, ...room, right: innerWidth - box.left }
+  }
+
+  function safeArea(): DOMRect {
+    const free = freeArea()
+    const portrait = innerHeight > innerWidth
+    if (panel.kind) {
+      const hint = document.getElementById('hint')!
+      const [x, y] = [free.left + 30, Math.max(free.top + 40, hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 20)]
+      return new DOMRect(x, y, Math.max(60, innerWidth - free.right - 30 - x), Math.max(60, innerHeight - free.bottom - 30 - y))
+    }
+    const side = portrait ? 26 : Math.min(innerWidth * 0.3, 380)
+    const hint = document.getElementById('hint')!
+    const top = Math.max(free.top + (portrait ? 128 : 92), hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 24)
+    const right = Math.max(side, free.right + (panel.kind ? 40 : 0))
+    return new DOMRect(side, top, innerWidth - side - right, innerHeight - top - free.bottom - (portrait ? 24 : 120))
+  }
+
+  showTitle()
+  requestAnimationFrame(frame)
+
+  // Hanya ada pada build uji. Vite membuang cabang ini dari build produksi.
+  if (import.meta.env.MODE === 'test') {
+    Object.assign(window, {
+      __sancharTest: {
+        snapshot: () => run.snapshot(), events: () => run.events, ledger: () => run.ledger, stats: () => ({ ...view.stats }),
+        mission: () => mission, mode: () => mode, save: () => structuredClone(data), saveState: () => store.state,
+        exports: () => ({ json: toJson(run), csv: toCsv(run), summary: summarize(run) }),
+        audio: () => (audio ? { ...audio.state, context: audioContext!.state } : null),
+        measurePeak: () => measurePeak(settings),
+        /** Memajukan simulasi dengan perintah biasa, tanpa mengubah aturan atau data. */
+        advance: (ticks: number) => { for (let i = 0; i < ticks && run.outcome.status === 'RUNNING'; i++) { previous = run.poses(); run.step() } },
+        enqueue: (action: Parameters<Run['enqueue']>[0], tick?: number) => run.enqueue(action, tick),
+      },
+    })
+  }
+}
+
+start().catch((error: unknown) => {
+  console.error(error)
+  showFatal(label.startError, desc.startError)
+})

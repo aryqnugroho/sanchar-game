@@ -1,0 +1,233 @@
+import { BufferAttribute, BufferGeometry, Color } from 'three'
+import { createRng } from '../core/rng'
+import { distanceToPolyline, type Level, type Point } from '../world/level'
+import { tokens as t } from '../ui/theme'
+import { Mesher } from './mesher'
+
+const OUTSIDE_M = 190
+
+const hash = (x: number, z: number, seed: number): number => {
+  let h = Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(seed, 1442695041)
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+/** Derau nilai halus 0…1 */
+export function noise(x: number, z: number, seed: number): number {
+  const ix = Math.floor(x)
+  const iz = Math.floor(z)
+  const fx = x - ix
+  const fz = z - iz
+  const u = fx * fx * (3 - 2 * fx)
+  const v = fz * fz * (3 - 2 * fz)
+  const a = hash(ix, iz, seed) * (1 - u) + hash(ix + 1, iz, seed) * u
+  const b = hash(ix, iz + 1, seed) * (1 - u) + hash(ix + 1, iz + 1, seed) * u
+  return a * (1 - v) + b * v
+}
+
+/** Membulatkan sudut jalan, lalu membagi rata tiap ±3 m. */
+export function smoothPath(points: Point[]): Point[] {
+  const curve: Point[] = [points[0]!]
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i]!
+    const toward = (q: Point): Point => {
+      const d = Math.hypot(q.x - p.x, q.z - p.z)
+      const k = Math.min(9, d * 0.45) / d
+      return { x: p.x + (q.x - p.x) * k, z: p.z + (q.z - p.z) * k }
+    }
+    const a = toward(points[i - 1]!)
+    const b = toward(points[i + 1]!)
+    for (let k = 0; k <= 6; k++) {
+      const s = k / 6
+      curve.push({ x: (1 - s) ** 2 * a.x + 2 * s * (1 - s) * p.x + s * s * b.x, z: (1 - s) ** 2 * a.z + 2 * s * (1 - s) * p.z + s * s * b.z })
+    }
+  }
+  curve.push(points.at(-1)!)
+  const out: Point[] = [curve[0]!]
+  for (let i = 1; i < curve.length; i++) {
+    const a = curve[i - 1]!
+    const b = curve[i]!
+    const n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 3))
+    for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n })
+  }
+  return out
+}
+
+class Faces {
+  private positions: number[] = []
+  private colors: number[] = []
+
+  tri(c: Color, k: number, ...p: number[]): void {
+    this.positions.push(...p)
+    for (let i = 0; i < 3; i++) this.colors.push(c.r * k, c.g * k, c.b * k)
+  }
+
+  /** Pita mengikuti jalur. offset menggeser dari sumbu, rough membuat tepi tidak rata. */
+  ribbon(path: Point[], offset: number, width: number, y: number, color: string, rough = 0, vary = 0.03): void {
+    const c = new Color(color)
+    const edge = (i: number, side: number): Point => {
+      const p = path[i]!
+      const a = path[Math.max(0, i - 1)]!
+      const b = path[Math.min(path.length - 1, i + 1)]!
+      const l = Math.hypot(b.x - a.x, b.z - a.z) || 1
+      const w = offset + side * (width / 2 + rough * (noise(p.x * 0.35 + side * 9, p.z * 0.35, 5) - 0.5))
+      return { x: p.x - ((b.z - a.z) / l) * w, z: p.z + ((b.x - a.x) / l) * w }
+    }
+    for (let i = 1; i < path.length; i++) {
+      const [a0, a1, b0, b1] = [edge(i - 1, -1), edge(i - 1, 1), edge(i, -1), edge(i, 1)]
+      const k = 1 + (hash(i, Math.round(a0.x), 3) - 0.5) * vary * 2
+      this.tri(c, k, a0.x, y, a0.z, a1.x, y, a1.z, b0.x, y, b0.z)
+      this.tri(c, k * 1.01, b0.x, y, b0.z, a1.x, y, a1.z, b1.x, y, b1.z)
+    }
+  }
+
+  build(): BufferGeometry {
+    const g = new BufferGeometry()
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.positions), 3))
+    g.setAttribute('color', new BufferAttribute(new Float32Array(this.colors), 3))
+    g.computeVertexNormals()
+    return g
+  }
+}
+
+/** Padang low-poly. Warna tiap bidang mengikuti derau dan kedekatan dengan jalan. */
+function meadow(level: Level): BufferGeometry {
+  const f = new Faces()
+  const n = level.size
+  const cell = n <= 250 ? 3.6 : n <= 500 ? 5 : n <= 1000 ? 8 : 13
+  const from = -Math.ceil(OUTSIDE_M / cell)
+  const to = Math.ceil((n + OUTSIDE_M) / cell)
+  const palette = ['#A9B77A', t.grass, '#9BAC70', '#C3C593', '#8B9E68'].map((c) => new Color(c))
+  const dry = new Color('#CDBF92')
+  const far = new Color('#7F9267')
+  const shade = new Color()
+  const vertex = (i: number, j: number): Point => ({ x: (i + (hash(i, j, 1) - 0.5) * 0.7) * cell, z: (j + (hash(i, j, 2) - 0.5) * 0.7) * cell })
+  for (let i = from; i < to; i++) for (let j = from; j < to; j++) {
+    const [a, b, c, d] = [vertex(i, j), vertex(i + 1, j), vertex(i, j + 1), vertex(i + 1, j + 1)]
+    const paint = (p: Point, q: Point, r: Point) => {
+      const x = (p.x + q.x + r.x) / 3
+      const z = (p.z + q.z + r.z) / 3
+      const band = noise(x / 46, z / 46, 11) * 3 + noise(x / 13, z / 13, 12) * 1.1 - 0.1
+      const k = Math.max(0, Math.min(3.99, band))
+      shade.copy(palette[Math.floor(k)]!).lerp(palette[Math.floor(k) + 1]!, k % 1)
+      const out = Math.max(-x, -z, x - n, z - n, 0)
+      // Di ujung terluar warnanya seragam, menyatu dengan warna latar saat peta dilihat dari jauh.
+      if (out > 0) shade.lerp(far, Math.min(0.75, 0.35 + out / 90) + 0.25 * Math.max(0, Math.min(1, (out - 90) / 70)))
+      else {
+        let near = Infinity
+        for (const road of level.roads) near = Math.min(near, distanceToPolyline({ x, z }, road.points) - road.width / 2)
+        if (near < 6) shade.lerp(dry, 0.55 * (1 - Math.max(0, near) / 6))
+      }
+      f.tri(shade, 1 + (hash(Math.round(x * 7), Math.round(z * 7), 4) - 0.5) * 0.09 * (out > 0 ? Math.max(0, 1 - out / 160) : 1), p.x, 0, p.z, q.x, 0, q.z, r.x, 0, r.z)
+    }
+    paint(a, c, b)
+    paint(b, c, d)
+  }
+  return f.build()
+}
+
+function roads(level: Level): BufferGeometry {
+  const f = new Faces()
+  const paths = level.roads.map((r) => ({ path: smoothPath(r.points), width: r.width }))
+  for (const { path, width } of paths) f.ribbon(path, 0, width + 2, 0.03, '#C0B083', 2.2)
+  for (const { path, width } of paths) f.ribbon(path, 0, width - 0.4, 0.05, t.road, 0.9)
+  for (const { path } of paths) for (const side of [-1, 1]) f.ribbon(path, side * 0.95, 0.55, 0.062, '#BBA179', 0.25)
+  for (const { path } of paths) f.ribbon(path, 0, 0.5, 0.063, '#D8C49E', 0.5)
+  // Retakan tanah pascagempa. Tipis dan rata, sehingga tidak dibaca sebagai rintangan.
+  const rng = createRng(7, `cosmetic/fissure/${level.id}`)
+  const count = Math.round(Math.min(60, 9 * (level.size / 250) ** 1.4))
+  for (let i = 0; i < count; i++) {
+    let p = { x: level.size * (0.08 + rng.uniform() * 0.84), z: level.size * (0.08 + rng.uniform() * 0.84) }
+    let heading = rng.uniform() * Math.PI * 2
+    const line = [p]
+    for (let k = 0; k < 7 + rng.uniform() * 9; k++) {
+      heading += (rng.uniform() - 0.5) * 1.5
+      p = { x: p.x + Math.sin(heading) * 2.1, z: p.z + Math.cos(heading) * 2.1 }
+      line.push(p)
+    }
+    f.ribbon(line, 0, 0.62, 0.066, '#A08B62', 0.7)
+    f.ribbon(line, 0, 0.26, 0.068, '#5E5240', 0.3)
+  }
+  return f.build()
+}
+
+function runway(f: Mesher, level: Level): void {
+  const { x, z, heading, radius } = level.basecamp
+  const dir = { x: Math.sin(heading), z: -Math.cos(heading) }
+  const at = (along: number, y: number, w: number, l: number, color: string) => f.add(new Mesher().flat(color, 0, 0, 0, w, l).build(), color, x + dir.x * along, y, z + dir.z * along, { y: -heading })
+  at(0, 0.056, 11, 96, '#B9AA82')
+  for (let k = -44; k <= 44; k += 8) if (Math.abs(k) > radius) at(k, 0.066, 0.5, 4, '#EFE9D6')
+}
+
+/** Sawah, genangan, pad, lapangan, dan pagar. Datar, tanpa efek pada collision atau radio. */
+function details(level: Level, strip: boolean): BufferGeometry {
+  const m = new Mesher()
+  const rng = createRng(7, `cosmetic/ground/${level.id}`)
+  const range = (a: number, b: number) => a + (b - a) * rng.uniform()
+
+  const greens = ['#9DB565', '#B1C070', '#86A35B', '#C6C67B', '#A5BB6B']
+  for (const p of level.paddies) {
+    const cols = Math.max(1, Math.round((p.x1 - p.x0) / 17))
+    const rows = Math.max(1, Math.round((p.z1 - p.z0) / 13))
+    const w = (p.x1 - p.x0) / cols
+    const d = (p.z1 - p.z0) / rows
+    m.flat('#A8966C', (p.x0 + p.x1) / 2, 0.03, (p.z0 + p.z1) / 2, p.x1 - p.x0, p.z1 - p.z0)
+    for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      const x = p.x0 + (c + 0.5) * w
+      const z = p.z0 + (r + 0.5) * d
+      const flooded = rng.uniform() < 0.22
+      const green = greens[Math.floor(range(0, greens.length))]!
+      m.flat(flooded ? '#86A3A0' : '#8D9A62', x, 0.045, z, w - 1.1, d - 1.1)
+      const step = 1.35
+      for (let k = 1.1; k < d - 0.9; k += step) m.box(green, x, 0.04, z - d / 2 + k, w - 2, flooded ? 0.14 : 0.34, flooded ? 0.28 : 0.72)
+    }
+  }
+
+  for (const w of level.water) {
+    const x = (w.x0 + w.x1) / 2
+    const z = (w.z0 + w.z1) / 2
+    const pool = (color: string, y: number, inset: number) => {
+      const sides = 26
+      const edge = (i: number) => {
+        const a = (i / sides) * Math.PI * 2
+        const pow = (v: number) => Math.sign(v) * Math.abs(v) ** 0.55
+        const wobble = 1 - 0.07 * hash(i % sides, 1, 8)
+        return [x + pow(Math.cos(a)) * ((w.x1 - w.x0) / 2 - inset) * wobble, y, z + pow(Math.sin(a)) * ((w.z1 - w.z0) / 2 - inset) * wobble]
+      }
+      for (let i = 0; i < sides; i++) m.face(color, [x, y, z, ...edge(i + 1), ...edge(i)])
+    }
+    pool('#A28F67', 0.07, 0)
+    pool(t.water, 0.078, 1.1)
+    pool('#668B95', 0.084, 3.4)
+    for (let i = 0; i < 9; i++) m.flat('#8DB0B8', range(w.x0 + 5, w.x1 - 5), 0.09, range(w.z0 + 4, w.z1 - 4), range(1.2, 3.4), 0.14)
+  }
+
+  const { field, basecamp } = level
+  if (field) {
+    m.disc('#C2B283', field.x, 0.066, field.z, field.radius + 0.8, 28)
+    m.disc('#BFC68E', field.x, 0.07, field.z, field.radius, 28)
+    m.disc('#F0EBDA', field.x, 0.074, field.z, 3.2, 24)
+    m.disc('#BFC68E', field.x, 0.078, field.z, 2.95, 24)
+  }
+
+  if (strip) runway(m, level)
+  for (const r of level.roads) for (const p of [r.points[0]!, r.points.at(-1)!]) m.disc(t.road, p.x, 0.049, p.z, r.width / 2 - 0.2, 16)
+  // Terpal penjemur padi di halaman rumah
+  for (const s of level.structures) if (s.kind === 'house' && rng.uniform() < 0.45) {
+    m.flat(['#3F7C93', '#C98249', '#D9C38A'][Math.floor(range(0, 3))]!, s.x0 - 1.7, 0.064, range(s.z0 + 1, s.z1 - 1), 2, 3.2, range(-0.2, 0.2))
+    m.flat('#E3CB84', s.x0 - 1.7, 0.068, (s.z0 + s.z1) / 2, 1.4, 1.5, range(-0.3, 0.3))
+  }
+  m.disc('#B7A57C', basecamp.x, 0.07, basecamp.z, 7.4, 28)
+  m.disc(t.ink, basecamp.x, 0.076, basecamp.z, 5.2, 36)
+  m.disc('#39423C', basecamp.x, 0.082, basecamp.z, 4.8, 36)
+  for (const side of [-1, 1]) m.flat(t.ink, basecamp.x + side * 1.35, 0.09, basecamp.z, 0.62, 3.6)
+  m.flat(t.ink, basecamp.x, 0.09, basecamp.z, 2.4, 0.62)
+
+  const n = level.size
+  const gap = n <= 500 ? 5 : 10
+  for (let i = 0; i <= n; i += gap) for (const [x, z] of [[i, 0], [i, n], [0, i], [n, i]] as const) m.box('#8A6B4E', x, 0, z, 0.22, 1, 0.22)
+  for (const e of [0, n]) for (const y of [0.45, 0.8]) m.box('#A98A65', n / 2, y, e, n, 0.09, 0.07).box('#A98A65', e, y, n / 2, 0.07, 0.09, n)
+  return m.build()
+}
+
+export const createGround = (level: Level, strip: boolean): BufferGeometry[] => [meadow(level), roads(level), details(level, strip)]
