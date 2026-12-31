@@ -9,81 +9,480 @@
   <style>
     /* Layar muat. Gayanya di sini agar tampil sebelum kode permainan terunduh. Warna mengikuti src/ui/theme.ts. */
     html { background: #0D0E0D; }
-    #boot { position: fixed; inset: 0; z-index: 9; overflow: hidden; display: flex; flex-direction: column; color: #F6F5F0; font: 400 16px/1.45 'Inter Variable', system-ui, sans-serif; background: linear-gradient(#0D0E0D 10%, #18221F 46%, #41402C 70%, #8A6A3A 86%); transition: opacity .7s ease; }
+    #boot {
+      position: fixed; inset: 0; z-index: 9; overflow: hidden;
+      display: flex; flex-direction: column;
+      color: #F6F5F0;
+      font: 400 16px/1.45 'Inter Variable', system-ui, sans-serif;
+      background:
+        radial-gradient(64% 40% at 50% 62%, rgb(138 106 58 / .26), transparent 72%),
+        linear-gradient(180deg, #0B0D0C 0%, #121A17 38%, #222B22 64%, #4D452D 82%, #0D0E0D 100%);
+      transition: opacity .65s cubic-bezier(.22, 1, .36, 1);
+    }
     #boot[data-leaving] { opacity: 0; pointer-events: none; }
-    #boot .ridges { position: absolute; left: 0; bottom: 100px; width: 100%; height: 42%; }
-    #boot .logo { position: relative; flex: none; width: min(420px, 78vw); aspect-ratio: 1448 / 420; margin: max(5vh, 20px) auto 0; overflow: hidden; }
-    #boot .logo img { position: absolute; width: 100%; top: -78.6%; left: 0; }
-    #boot .hops { position: relative; container-type: inline-size; width: min(92vw, 720px, 108vh); aspect-ratio: 560 / 200; margin: auto auto -4px; }
+
+    /* Lapisan bukit low-poly di latar belakang */
+    #boot .ridges {
+      position: absolute; left: 0; bottom: 136px; width: 100%; height: max(48%, 29vw);
+      pointer-events: none;
+    }
+
+    /* Lockup resmi SANCHAR */
+    #boot .logo {
+      position: relative; flex: none;
+      width: min(332px, 72vw); aspect-ratio: 1448 / 420;
+      margin: clamp(20px, 5.2vh, 52px) auto 0;
+      overflow: hidden;
+    }
+    #boot .logo img { position: absolute; width: 100%; height: auto; top: -78.6%; left: 0; }
+
+    /* Diorama rantai sinyal 4-unit: Sensor -> UGV -> UAV -> Basecamp */
+    #boot .hops {
+      position: relative; container-type: inline-size;
+      width: min(92vw, 760px, 114vh);
+      aspect-ratio: 640 / 230;
+      margin: auto auto 0;
+    }
     #boot .hops svg { width: 100%; height: 100%; overflow: visible; display: block; }
-    #boot .link { stroke: #C6D0C8; stroke-width: 2; stroke-dasharray: 3 6; opacity: .45; transition: opacity .4s; }
-    #boot .lit { stroke: #C4F542; stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .6s ease-out; }
-    #boot .lamp { fill: #C6D0C8; transition: fill .4s; }
-    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .l1,
-    #boot:is([data-stage='2'], [data-stage='3']) .l2, #boot[data-stage='3'] .l3 { stroke-dashoffset: 0; }
-    #boot .n0, #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .n1,
-    #boot:is([data-stage='2'], [data-stage='3']) .n2, #boot[data-stage='3'] .n3 { fill: #C4F542; }
-    #boot .packet, #boot .ping { position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform, opacity; }
-    #boot .packet { width: 12px; height: 12px; margin: -6px; background: #C4F542; box-shadow: 0 0 0 4px rgb(196 245 66 / .28); animation: hop0 1.15s cubic-bezier(.45, 0, .4, 1) infinite; }
-    #boot[data-stage='1'] .packet { animation-name: hop1; }
-    #boot[data-stage='2'] .packet { animation-name: hop2; }
-    #boot[data-stage='3'] .packet { display: none; }
-    #boot .ping { width: 64px; height: 64px; margin: -32px; border: 2px solid #C4F542; animation: ping0 1.15s ease-out infinite; }
+
+    /* Jalur radio (busur lembut) */
+    #boot .link {
+      stroke: #C6D0C8; stroke-width: 1.75; stroke-dasharray: 4 6;
+      stroke-linecap: round; opacity: .28; transition: opacity .4s ease;
+    }
+    #boot .lit-glow {
+      stroke: #C4F542; stroke-width: 6.5; stroke-linecap: round;
+      stroke-dasharray: 1; stroke-dashoffset: 1; opacity: .18;
+      transition: stroke-dashoffset .62s cubic-bezier(.22, 1, .36, 1);
+    }
+    #boot .lit {
+      stroke: #C4F542; stroke-width: 2.25; stroke-linecap: round;
+      stroke-dasharray: 1; stroke-dashoffset: 1;
+      transition: stroke-dashoffset .62s cubic-bezier(.22, 1, .36, 1);
+    }
+    #boot[data-stage='0'] .k1,
+    #boot[data-stage='1'] .k2,
+    #boot[data-stage='2'] .k3 { opacity: .58; }
+
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) :is(.l1, .g1),
+    #boot:is([data-stage='2'], [data-stage='3']) :is(.l2, .g2),
+    #boot[data-stage='3'] :is(.l3, .g3) { stroke-dashoffset: 0; }
+
+    /* Unit perangkat (sensor, UGV, UAV, posko) */
+    #boot .unit { opacity: .56; transition: opacity .45s ease; }
+    #boot .unit .accent { stroke: #C6D0C8; transition: stroke .4s ease, fill .4s ease; }
+    #boot .unit .led { fill: #6F7B73; transition: fill .4s ease; }
+    #boot .unit .beam { opacity: 0; transition: opacity .5s ease; }
+    #boot .unit .waves { opacity: 0; transition: opacity .45s ease; }
+    #boot .u0,
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .u1,
+    #boot:is([data-stage='2'], [data-stage='3']) .u2,
+    #boot[data-stage='3'] .u3 { opacity: 1; }
+    #boot .u0 .led,
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .u1 .led,
+    #boot:is([data-stage='2'], [data-stage='3']) .u2 .led,
+    #boot[data-stage='3'] .u3 .led { fill: #C4F542; }
+    #boot .u0 .waves,
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .u1 .beam,
+    #boot:is([data-stage='2'], [data-stage='3']) .u2 .beam,
+    #boot[data-stage='3'] .u3 .beam { opacity: 1; }
+
+    /* UAV hover halus & rotor shimmer */
+    #boot .uav-air { animation: uavHover 3.4s ease-in-out infinite; transform-origin: 402px 54px; }
+    #boot .rotor { animation: rotorBlur .18s linear infinite alternate; }
+    @keyframes uavHover { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-2px); } }
+    @keyframes rotorBlur { from { opacity: .45; } to { opacity: .9; } }
+
+    /* Label unit dan protokol di dalam SVG */
+    #boot .tag {
+      font: 600 9.5px/1 'JetBrains Mono Variable', ui-monospace, monospace;
+      letter-spacing: .09em; fill: #98A59B; text-anchor: middle;
+      transition: fill .4s ease;
+    }
+    #boot .u0 .tag,
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .u1 .tag,
+    #boot:is([data-stage='2'], [data-stage='3']) .u2 .tag,
+    #boot[data-stage='3'] .u3 .tag { fill: #F6F5F0; }
+
+    #boot .proto {
+      font: 500 8.5px/1 'JetBrains Mono Variable', ui-monospace, monospace;
+      letter-spacing: .04em; fill: #98A59B; text-anchor: middle; opacity: .52;
+      transition: fill .4s ease, opacity .4s ease;
+    }
+    #boot[data-stage='0'] .p1,
+    #boot[data-stage='1'] .p2,
+    #boot[data-stage='2'] .p3 { fill: #F6F5F0; opacity: .92; }
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .p1,
+    #boot:is([data-stage='2'], [data-stage='3']) .p2,
+    #boot[data-stage='3'] .p3 { fill: #C4F542; opacity: .95; }
+
+    /* Titik suar antena */
+    #boot .lamp { fill: #8D9A91; stroke: #0D0E0D; stroke-width: 1.5; transition: fill .4s ease; }
+    #boot .n0,
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .n1,
+    #boot:is([data-stage='2'], [data-stage='3']) .n2,
+    #boot[data-stage='3'] .n3 { fill: #C4F542; }
+    #boot[data-error] :is(.lamp.n0, .unit .led) { fill: #C96059; }
+    #boot[data-error] .unit .waves { stroke: #C96059; opacity: .45; }
+
+    /* Paket sinyal bergerak & cincin ping (presisi mengikuti kurva Bezier pada bidang 640x230) */
+    #boot .packet, #boot .trail, #boot .ping {
+      position: absolute; left: 0; top: 0; border-radius: 50%;
+      opacity: 0; pointer-events: none; will-change: transform, opacity;
+    }
+    #boot .packet {
+      --d: clamp(6px, 1.35cqw, 10px);
+      width: var(--d); height: var(--d); margin: calc(var(--d) / -2);
+      background: #C4F542;
+      box-shadow: 0 0 0 3px rgb(196 245 66 / .24), 0 0 9px rgb(196 245 66 / .5);
+      animation: hop0 1.2s cubic-bezier(.42, 0, .58, 1) infinite both;
+    }
+    #boot .trail {
+      --d: clamp(4px, 0.95cqw, 7px);
+      width: var(--d); height: var(--d); margin: calc(var(--d) / -2);
+      background: rgb(196 245 66 / .55);
+      animation: hop0 1.2s cubic-bezier(.42, 0, .58, 1) .08s infinite both;
+    }
+    #boot[data-stage='1'] :is(.packet, .trail) { animation-name: hop1; }
+    #boot[data-stage='2'] :is(.packet, .trail) { animation-name: hop2; }
+    #boot[data-stage='3'] :is(.packet, .trail),
+    #boot[data-error] :is(.packet, .trail, .ping) { display: none; }
+
+    #boot .ping {
+      --d: clamp(32px, 7.5cqw, 56px);
+      width: var(--d); height: var(--d); margin: calc(var(--d) / -2);
+      border: 1.75px solid #C4F542;
+      animation: ping0 1.2s ease-out infinite both;
+    }
     #boot[data-stage='1'] .ping { animation-name: ping1; }
     #boot[data-stage='2'] .ping { animation-name: ping2; }
-    #boot[data-stage='3'] .ping { animation: ping3 .9s ease-out 1 both; }
-    /* Titik antena pada bidang 560×200: sensor 56,92 · UGV 206,132 · UAV 352,40 · posko 500,84 */
-    @keyframes hop0 { 0% { transform: translate(10cqw, 16.4cqw); opacity: 0 } 15%, 85% { opacity: 1 } 100% { transform: translate(36.8cqw, 23.6cqw); opacity: 0 } }
-    @keyframes hop1 { 0% { transform: translate(36.8cqw, 23.6cqw); opacity: 0 } 15%, 85% { opacity: 1 } 100% { transform: translate(62.9cqw, 7.1cqw); opacity: 0 } }
-    @keyframes hop2 { 0% { transform: translate(62.9cqw, 7.1cqw); opacity: 0 } 15%, 85% { opacity: 1 } 100% { transform: translate(89.3cqw, 15cqw); opacity: 0 } }
-    @keyframes ping0 { from { transform: translate(10cqw, 16.4cqw) scale(.15); opacity: .9 } to { transform: translate(10cqw, 16.4cqw); opacity: 0 } }
-    @keyframes ping1 { from { transform: translate(36.8cqw, 23.6cqw) scale(.15); opacity: .9 } to { transform: translate(36.8cqw, 23.6cqw); opacity: 0 } }
-    @keyframes ping2 { from { transform: translate(62.9cqw, 7.1cqw) scale(.15); opacity: .9 } to { transform: translate(62.9cqw, 7.1cqw); opacity: 0 } }
-    @keyframes ping3 { from { transform: translate(89.3cqw, 15cqw) scale(.15); opacity: .9 } to { transform: translate(89.3cqw, 15cqw) scale(2); opacity: 0 } }
-    #boot .tip { position: relative; box-sizing: border-box; width: 100%; padding: 18px max(24px, calc(50vw - 360px)) calc(26px + env(safe-area-inset-bottom, 0px)); background: #0D0E0D; min-height: 158px; }
-    #boot .stage { font-size: 14px; font-weight: 600; color: #C4F542; margin: 0 0 10px; }
-    #boot .words { margin: 0; transition: opacity .3s ease; text-wrap: pretty; }
-    #boot .words[data-swap] { opacity: 0; }
-    #boot .words strong { display: block; font-size: 18px; font-weight: 650; margin-bottom: 2px; }
-    #boot button { font: 600 15px/1.2 inherit; min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 6px; background: #C4F542; color: #0D0E0D; cursor: pointer; }
-    @media (max-height: 480px) {
-      #boot .logo { width: 220px; margin-top: 10px; }
-      #boot .hops { width: min(62vw, 86vh); }
-      #boot .tip { min-height: 112px; padding-block: 10px 14px; }
-      #boot .stage { margin-bottom: 4px; }
-      #boot .words { font-size: 14px; } #boot .words strong { font-size: 15px; }
+    #boot[data-stage='3'] .ping { animation: ping3 .95s ease-out 1 both; }
+
+    /* Sampel 5-titik kurva Bezier kuadratik (t = 0, 0.25, 0.5, 0.75, 1) pada bidang 640x230 -> cqw */
+    @keyframes hop0 {
+      0% { transform: translate(12.19cqw, 16.88cqw) scale(.75); opacity: 0; }
+      14% { opacity: 1; }
+      25% { transform: translate(18.42cqw, 16.95cqw) scale(.92); opacity: 1; }
+      50% { transform: translate(24.61cqw, 17.58cqw) scale(1); opacity: 1; }
+      75% { transform: translate(30.77cqw, 18.91cqw) scale(.92); opacity: 1; }
+      86% { opacity: 1; }
+      100% { transform: translate(36.88cqw, 20.94cqw) scale(.75); opacity: 0; }
     }
-    @media (prefers-reduced-motion: reduce) { #boot *, #boot { animation: none !important; transition: none !important; } #boot :is(.packet, .ping) { display: none; } }
-    :root[data-reduced-motion='true'] #boot :is(.packet, .ping) { display: none; }
+    @keyframes hop1 {
+      0% { transform: translate(36.88cqw, 20.94cqw) scale(.75); opacity: 0; }
+      14% { opacity: 1; }
+      25% { transform: translate(42.84cqw, 17.13cqw) scale(.92); opacity: 1; }
+      50% { transform: translate(49.30cqw, 14.14cqw) scale(1); opacity: 1; }
+      75% { transform: translate(55.99cqw, 12.01cqw) scale(.92); opacity: 1; }
+      86% { opacity: 1; }
+      100% { transform: translate(62.81cqw, 10.63cqw) scale(.75); opacity: 0; }
+    }
+    @keyframes hop2 {
+      0% { transform: translate(62.81cqw, 10.63cqw) scale(.75); opacity: 0; }
+      14% { opacity: 1; }
+      25% { transform: translate(69.19cqw, 10.48cqw) scale(.92); opacity: 1; }
+      50% { transform: translate(75.47cqw, 11.09cqw) scale(1); opacity: 1; }
+      75% { transform: translate(81.69cqw, 12.35cqw) scale(.92); opacity: 1; }
+      86% { opacity: 1; }
+      100% { transform: translate(87.81cqw, 14.38cqw) scale(.75); opacity: 0; }
+    }
+    @keyframes ping0 { from { transform: translate(12.19cqw, 16.88cqw) scale(.18); opacity: .85; } to { transform: translate(12.19cqw, 16.88cqw) scale(1); opacity: 0; } }
+    @keyframes ping1 { from { transform: translate(36.88cqw, 20.94cqw) scale(.18); opacity: .85; } to { transform: translate(36.88cqw, 20.94cqw) scale(1); opacity: 0; } }
+    @keyframes ping2 { from { transform: translate(62.81cqw, 10.63cqw) scale(.18); opacity: .85; } to { transform: translate(62.81cqw, 10.63cqw) scale(1); opacity: 0; } }
+    @keyframes ping3 { from { transform: translate(87.81cqw, 14.38cqw) scale(.18); opacity: .9; } to { transform: translate(87.81cqw, 14.38cqw) scale(1.8); opacity: 0; } }
+
+    /* Panel status dan glosarium lapangan di bawah */
+    #boot .tip {
+      position: relative; box-sizing: border-box; width: 100%;
+      padding: 14px max(24px, calc(50vw - 360px)) calc(24px + env(safe-area-inset-bottom, 0px));
+      background: #0D0E0D;
+      min-height: 156px;
+    }
+    #boot .rail-bar {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
+      margin-bottom: 12px;
+    }
+    #boot .rail-bar i {
+      display: block; height: 3px; border-radius: 2px;
+      background: rgb(198 208 200 / .16); overflow: hidden; position: relative;
+    }
+    #boot .rail-bar i::after {
+      content: ''; position: absolute; inset: 0;
+      background: #C4F542; transform-origin: left;
+      transform: scaleX(0); transition: transform .5s cubic-bezier(.22, 1, .36, 1), background-color .3s ease;
+    }
+    #boot[data-stage='0'] .rail-bar i:nth-child(1)::after { transform: scaleX(.55); }
+    #boot[data-stage='1'] .rail-bar i:nth-child(1)::after { transform: scaleX(1); }
+    #boot[data-stage='1'] .rail-bar i:nth-child(2)::after { transform: scaleX(.55); }
+    #boot[data-stage='2'] .rail-bar i:nth-child(-n+2)::after { transform: scaleX(1); }
+    #boot[data-stage='2'] .rail-bar i:nth-child(3)::after { transform: scaleX(.55); }
+    #boot[data-stage='3'] .rail-bar i::after { transform: scaleX(1); }
+    #boot[data-error] .rail-bar i:nth-child(n)::after { background: #C96059; transform: scaleX(1); }
+
+    #boot .status-row {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 12px; margin-bottom: 10px; flex-wrap: wrap;
+    }
+    #boot .stage {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 600; color: #C4F542; margin: 0;
+      letter-spacing: .01em;
+    }
+    #boot .stage::before {
+      content: ''; width: 7px; height: 7px; border-radius: 50%;
+      background: currentColor; flex: none;
+    }
+    #boot[data-error] .stage { color: #C96059; }
+    #boot .meta {
+      font: 500 12px/1.2 'JetBrains Mono Variable', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+      color: #C6D0C8; margin: 0;
+    }
+    #boot[data-stage='3'] .meta { color: #F6F5F0; }
+
+    #boot .words {
+      margin: 0; max-width: 64ch;
+      font-size: 15px; line-height: 1.5; color: #C6D0C8;
+      transition: opacity .28s ease, transform .28s ease;
+      text-wrap: pretty;
+    }
+    #boot .words[data-swap] { opacity: 0; transform: translateY(3px); }
+    #boot .words strong {
+      display: block; color: #F6F5F0;
+      font-size: 17px; font-weight: 650; letter-spacing: -.01em;
+      margin-bottom: 3px;
+    }
+    #boot button {
+      font: 600 15px/1.2 inherit; min-height: 44px; margin-top: 12px; padding: 0 18px;
+      border: 0; border-radius: 6px; background: #C4F542; color: #0D0E0D;
+      cursor: pointer; transition: background-color .15s ease, transform .08s ease;
+    }
+    #boot button:hover { background: #D3F871; }
+    #boot button:active { transform: translateY(1px); }
+    #boot button:focus-visible { outline: 2px solid #C4F542; outline-offset: 2px; }
+
+    @media (max-width: 520px) {
+      #boot .tag { font-size: 11.5px; }
+      #boot .proto { font-size: 10.5px; }
+      #boot .tip { padding: 12px 20px calc(20px + env(safe-area-inset-bottom, 0px)); min-height: 150px; }
+      #boot .words { font-size: 14px; line-height: 1.45; }
+      #boot .words strong { font-size: 16px; }
+      #boot .meta { font-size: 11px; }
+    }
+    @media (max-width: 520px) and (orientation: portrait) {
+      #boot .ridges { height: 40%; bottom: 146px; }
+      #boot .logo { margin-top: clamp(32px, 8.5vh, 84px); }
+    }
+    @media (max-height: 480px) {
+      #boot .ridges { bottom: 96px; height: max(48%, 28.5vw); }
+      #boot .logo { width: 196px; margin-top: 8px; }
+      #boot .hops { width: min(74vw, 490px, 122vh); }
+      #boot .tip {
+        min-height: 98px;
+        padding: 8px max(24px, calc(50vw - 245px)) calc(12px + env(safe-area-inset-bottom, 0px));
+      }
+      #boot .rail-bar { margin-bottom: 7px; }
+      #boot .status-row { margin-bottom: 4px; }
+      #boot .stage { font-size: 12.5px; }
+      #boot .meta { font-size: 11px; }
+      #boot .words { font-size: 13.5px; line-height: 1.38; }
+      #boot .words strong { font-size: 15px; margin-bottom: 1px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #boot *, #boot { animation: none !important; transition: none !important; }
+      #boot :is(.packet, .trail, .ping) { display: none; }
+    }
+    :root[data-reduced-motion='true'] #boot :is(.packet, .trail, .ping) { display: none; }
+    :root[data-reduced-motion='true'] #boot :is(.uav-air, .rotor) { animation: none; }
   </style>
 </head>
 <body>
   <canvas id="world" tabindex="-1" aria-label="SANCHAR"></canvas>
   <div id="ui"></div>
   <div id="boot" data-stage="0">
-    <svg class="ridges" viewBox="0 0 1200 400" preserveAspectRatio="none" aria-hidden="true">
-      <path fill="#2C3227" d="M0 150 L90 118 L170 146 L300 62 L390 112 L470 84 L600 158 L720 108 L830 138 L960 48 L1060 106 L1130 88 L1200 122 V400 H0Z"/>
-      <path fill="#1D2520" d="M0 218 L120 176 L250 222 L380 162 L520 226 L650 190 L790 236 L920 160 L1050 214 L1200 172 V400 H0Z"/>
-      <path fill="#0D0E0D" d="M0 292 L160 262 L330 290 L520 270 L700 294 L880 266 L1040 288 L1200 264 V400 H0Z"/>
+    <!-- Bukit berlapis dengan bidang cahaya kiri atas khas lanskap low-poly SANCHAR -->
+    <svg class="ridges" viewBox="0 0 1200 340" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="boot-far" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#374031"/>
+          <stop offset="100%" stop-color="#1E261E"/>
+        </linearGradient>
+        <linearGradient id="boot-mid" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#242E25"/>
+          <stop offset="100%" stop-color="#141B17"/>
+        </linearGradient>
+      </defs>
+      <!-- Punggung bukit jauh + bidang sisi teduh -->
+      <path fill="url(#boot-far)" d="M0 168 L110 126 L210 156 L340 72 L440 124 L535 94 L665 166 L785 112 L900 144 L1035 54 L1130 112 L1200 96 V340 H0Z"/>
+      <path fill="#232B22" opacity=".68" d="M340 72 L440 124 L408 212 L306 200Z M1035 54 L1130 112 L1094 214 L992 198Z M110 126 L210 156 L176 226 L90 210Z M785 112 L900 144 L860 226 L760 210Z"/>
+      <!-- Punggung bukit menengah + bidang teduh -->
+      <path fill="url(#boot-mid)" d="M0 236 L145 186 L285 232 L425 166 L575 234 L710 194 L855 242 L985 164 L1115 220 L1200 184 V340 H0Z"/>
+      <path fill="#141B17" opacity=".72" d="M425 166 L575 234 L526 300 L398 286Z M985 164 L1115 220 L1080 298 L958 284Z M145 186 L285 232 L250 302 L126 286Z"/>
+      <!-- Siluet pohon lembah halus di kejauhan -->
+      <g fill="#161E19" opacity=".82">
+        <path d="M188 222l7-14 7 14z M202 226l5-10 5 10z M598 238l6-12 6 12z M612 241l8-15 8 15z M812 242l6-12 6 12z M826 245l5-10 5 10z"/>
+      </g>
+      <!-- Punggung depan menyatu ke latar carbon -->
+      <path fill="#0D0E0D" d="M0 318 L180 286 L370 314 L560 292 L760 316 L950 288 L1110 310 L1200 290 V340 H0Z"/>
     </svg>
-    <div class="logo"><img src="./assets/brand/sanchar-lockup-white.png" alt="SANCHAR"></div>
-    <div class="hops" aria-hidden="true">
-      <svg viewBox="0 0 560 200" fill="none">
-        <path fill="#0D0E0D" d="M-1400 170 L-900 184 L-420 166 L-120 183 L30 180 L120 186 L300 187 L430 181 L600 182 L760 168 L1100 186 L1500 170 L2000 184 V260 H-1400Z"/>
-        <path class="link" d="M56 92 L206 132"/><path class="link" d="M206 132 L352 40"/><path class="link" d="M352 40 L500 84"/>
-        <path class="lit l1" pathLength="1" d="M56 92 L206 132"/><path class="lit l2" pathLength="1" d="M206 132 L352 40"/><path class="lit l3" pathLength="1" d="M352 40 L500 84"/>
-        <g fill="#F6F5F0">
-          <path d="M54 92h4v92h-4zM56 128l22 56h-5l-17-44-17 44h-5zM42 104h28v16H42z"/>
-          <path d="M180 156h52l8 14v8h-68v-8zM204 132h4v26h-4z"/><circle cx="184" cy="180" r="9"/><circle cx="228" cy="180" r="9"/>
-          <path d="M334 42h36l-6 14h-24zM300 34h104v4H300zM312 38h6v8h-6zM386 38h6v8h-6zM290 29h50v3h-50zM364 29h50v3h-50z"/>
-          <path d="M498 84h4v40h-4zM456 184l44-62 44 62h-32l-12-26-12 26z"/>
-        </g>
-        <circle class="lamp n0" cx="56" cy="92" r="6"/><circle class="lamp n1" cx="206" cy="132" r="6"/><circle class="lamp n2" cx="352" cy="40" r="6"/><circle class="lamp n3" cx="500" cy="84" r="6"/>
-      </svg>
-      <i class="ping"></i><i class="packet"></i>
+
+    <div class="logo">
+      <img src="./assets/brand/sanchar-lockup-white.png" width="1448" height="1086" fetchpriority="high" alt="SANCHAR, Wireless Response Network">
     </div>
+
+    <div class="hops" aria-hidden="true">
+      <svg viewBox="0 0 640 230" fill="none">
+        <defs>
+          <linearGradient id="boot-beam" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#EFECE2" stop-opacity=".30"/>
+            <stop offset="100%" stop-color="#EFECE2" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="boot-tent-glow" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#E5B45E" stop-opacity=".85"/>
+            <stop offset="100%" stop-color="#E5B45E" stop-opacity=".18"/>
+          </linearGradient>
+          <radialGradient id="boot-nadir" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#C4F542" stop-opacity=".22"/>
+            <stop offset="100%" stop-color="#C4F542" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+
+        <!-- Kontur tanah depan menyambung penuh selebar layar -->
+        <path fill="#141A16" d="M-1600 192 L-1000 198 L-480 184 L-120 196 L32 188 L118 190 L184 198 L292 199 L378 194 L470 197 L522 192 L620 192 L790 184 L1180 198 L1680 186 L2240 196 V260 H-1600Z"/>
+        <path fill="#0D0E0D" d="M-1600 196 L-1000 202 L-480 188 L-120 200 L32 193 L118 195 L184 202 L292 203 L378 198 L470 201 L522 196 L620 196 L790 189 L1180 202 L1680 190 L2240 200 V270 H-1600Z"/>
+
+        <!-- Busur sinyal RF: panduan putus-putus + sorot halus + garis aktif -->
+        <path class="link k1" d="M78 108 Q158 104 236 134"/>
+        <path class="link k2" d="M236 134 Q312 80 402 68"/>
+        <path class="link k3" d="M402 68 Q484 62 562 92"/>
+
+        <path class="lit-glow g1" pathLength="1" d="M78 108 Q158 104 236 134"/>
+        <path class="lit-glow g2" pathLength="1" d="M236 134 Q312 80 402 68"/>
+        <path class="lit-glow g3" pathLength="1" d="M402 68 Q484 62 562 92"/>
+
+        <path class="lit l1" pathLength="1" d="M78 108 Q158 104 236 134"/>
+        <path class="lit l2" pathLength="1" d="M236 134 Q312 80 402 68"/>
+        <path class="lit l3" pathLength="1" d="M402 68 Q484 62 562 92"/>
+
+        <!-- Label protokol tiap hop -->
+        <text class="proto p1" x="157" y="96">Wi-Fi 2.4 GHz</text>
+        <text class="proto p2" x="294" y="74">SiK 433 MHz</text>
+        <text class="proto p3" x="490" y="55">Basecamp Link</text>
+
+        <!-- 1. SENSOR NODE: tripod lapangan, panel surya miring, rumah sensor & antena -->
+        <g class="unit u0">
+          <!-- Gelombang RF halus di sekitar ujung antena -->
+          <g class="waves" stroke="#C4F542" stroke-width="1.35" stroke-linecap="round">
+            <path d="M67 101 A14 14 0 0 0 67 115" opacity=".7"/>
+            <path d="M89 101 A14 14 0 0 1 89 115" opacity=".7"/>
+            <path d="M61 96 A21 21 0 0 0 61 120" opacity=".35"/>
+            <path d="M95 96 A21 21 0 0 1 95 120" opacity=".35"/>
+          </g>
+          <!-- Kaki tripod & penguat -->
+          <path d="M78 148 L60 193 M78 148 L96 193 M78 148 V192" stroke="#DCE2DA" stroke-width="2" stroke-linecap="round"/>
+          <path d="M67 175 H89" stroke="#8D9A91" stroke-width="1.4" stroke-linecap="round"/>
+          <!-- Panel surya miring kiri -->
+          <path d="M48 134 L67 125 L71 134 L52 143 Z" fill="#21302B" stroke="#E8ECE6" stroke-width="1.6" stroke-linejoin="round"/>
+          <path d="M55 131 L59 140 M61 128 L65 137 M67 134 L73 137" stroke="#8D9A91" stroke-width="1.1"/>
+          <!-- Rumah sensor kedap cuaca -->
+          <rect x="70" y="132" width="16" height="17" rx="2.5" fill="#18211C" stroke="#F6F5F0" stroke-width="1.75"/>
+          <rect class="led" x="74" y="136.5" width="8" height="2.4" rx="1.2"/>
+          <line x1="74" y1="143" x2="82" y2="143" stroke="#8D9A91" stroke-width="1.2" stroke-linecap="round"/>
+          <!-- Tiang antena omni -->
+          <line x1="78" y1="132" x2="78" y2="112" stroke="#F6F5F0" stroke-width="1.8" stroke-linecap="round"/>
+          <text class="tag" x="78" y="216">NODE</text>
+        </g>
+
+        <!-- 2. UGV ROVER: bodi bersegi khas SANCHAR, kubah sensor, sorot lampu, roda berprofil -->
+        <g class="unit u1">
+          <!-- Sorot lampu depan halus saat UGV aktif -->
+          <path class="beam" d="M270 175 L312 167 L312 195 L270 185 Z" fill="url(#boot-beam)"/>
+          <!-- Antena lentur ke titik beacon -->
+          <path d="M236 160 V138" stroke="#F6F5F0" stroke-width="1.8" stroke-linecap="round"/>
+          <!-- Kubah kamera / LiDAR atap -->
+          <path d="M225 166 L229 158 H247 L251 166 Z" fill="#1B2520" stroke="#E8ECE6" stroke-width="1.6" stroke-linejoin="round"/>
+          <rect class="led" x="234" y="160.8" width="8" height="2.2" rx="1.1"/>
+          <!-- Rangka utama UGV -->
+          <path d="M204 177 L211 166 H259 L270 175 V186 H204 Z" fill="#18211C" stroke="#F6F5F0" stroke-width="1.85" stroke-linejoin="round"/>
+          <!-- Visor & garis detail bodi -->
+          <path d="M254 168 L264 175 H254 Z" fill="#374C47"/>
+          <line x1="215" y1="175" x2="246" y2="175" stroke="#8D9A91" stroke-width="1.2" stroke-linecap="round"/>
+          <!-- Roda depan & belakang bervelg -->
+          <circle cx="218" cy="189" r="9.5" fill="#0D0E0D" stroke="#F6F5F0" stroke-width="2"/>
+          <circle cx="218" cy="189" r="3.6" fill="#2A352F" stroke="#C6D0C8" stroke-width="1.2"/>
+          <circle cx="255" cy="189" r="9.5" fill="#0D0E0D" stroke="#F6F5F0" stroke-width="2"/>
+          <circle cx="255" cy="189" r="3.6" fill="#2A352F" stroke="#C6D0C8" stroke-width="1.2"/>
+          <text class="tag" x="236" y="216">UGV</text>
+        </g>
+
+        <!-- 3. UAV MULTIROTOR: profil 3/4 ramping, 4 motor, blur rotor halus, garis nadir ke tanah -->
+        <g class="unit u2">
+          <!-- Garis bantu ketinggian (nadir) & bayangan lembut di tanah -->
+          <line class="beam" x1="402" y1="80" x2="402" y2="192" stroke="#C6D0C8" stroke-width="1" stroke-dasharray="2.5 5" opacity=".32"/>
+          <ellipse class="beam" cx="402" cy="195" rx="22" ry="3.5" fill="url(#boot-nadir)"/>
+          <g class="uav-air">
+            <!-- Blur bilah rotor (4 piringan berputar) -->
+            <g class="rotor" stroke="#EFECE2" stroke-linecap="round">
+              <ellipse cx="364" cy="40" rx="19" ry="2.2" fill="rgb(239 236 226 / .12)" stroke-width="1.25"/>
+              <ellipse cx="440" cy="40" rx="19" ry="2.2" fill="rgb(239 236 226 / .12)" stroke-width="1.25"/>
+              <ellipse cx="381" cy="34.5" rx="13" ry="1.6" fill="rgb(239 236 226 / .08)" stroke-width="1" opacity=".7"/>
+              <ellipse cx="423" cy="34.5" rx="13" ry="1.6" fill="rgb(239 236 226 / .08)" stroke-width="1" opacity=".7"/>
+            </g>
+            <!-- Lengan belakang (kedalaman 3/4) -->
+            <path d="M393 48 L381 41 V36 M411 48 L423 41 V36" stroke="#98A59B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- Lengan utama kiri & kanan + rumah motor -->
+            <path d="M364 49 H440" stroke="#F6F5F0" stroke-width="2.1" stroke-linecap="round"/>
+            <rect x="361" y="42.5" width="6" height="6.5" rx="1.2" fill="#18211C" stroke="#F6F5F0" stroke-width="1.5"/>
+            <rect x="437" y="42.5" width="6" height="6.5" rx="1.2" fill="#18211C" stroke="#F6F5F0" stroke-width="1.5"/>
+            <!-- Skid pendaratan ramping -->
+            <path d="M391 58 L384 69 H376 M413 58 L420 69 H428" stroke="#C6D0C8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- Badan avionik pusat -->
+            <path d="M386 48 L392 43 H412 L418 48 L413 58 H391 Z" fill="#18211C" stroke="#F6F5F0" stroke-width="1.85" stroke-linejoin="round"/>
+            <!-- Pod kamera / transceiver bawah -->
+            <rect x="397" y="58" width="10" height="5.5" rx="1.8" fill="#18211C" stroke="#E8ECE6" stroke-width="1.4"/>
+            <line x1="402" y1="63.5" x2="402" y2="68.5" stroke="#E8ECE6" stroke-width="1.4" stroke-linecap="round"/>
+            <rect class="led" x="397" y="49.2" width="10" height="2.4" rx="1.2"/>
+          </g>
+          <text class="tag" x="402" y="216">UAV</text>
+        </g>
+
+        <!-- 4. BASECAMP: tenda posko berstruktur, pintu bernuansa hangat, pad H & menara radio -->
+        <g class="unit u3">
+          <!-- Menara radio rangka kisi di sisi kanan tenda -->
+          <path d="M555 193 L562 96 L569 193" stroke="#DCE2DA" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M557 166 L566 154 M567 166 L558 154 M558 142 L565 130 M566 142 L559 130 M560 118 H564" stroke="#8D9A91" stroke-width="1.15" stroke-linecap="round"/>
+          <!-- Palang antena Yagi di puncak menara -->
+          <path d="M551 104 H573 M555 99 V109 M569 101 V107" stroke="#E8ECE6" stroke-width="1.4" stroke-linecap="round"/>
+          <!-- Tenda komando lapangan -->
+          <path d="M512 193 L520 163 L542 153 L556 164 L560 193 Z" fill="#18211C" stroke="#F6F5F0" stroke-width="1.85" stroke-linejoin="round"/>
+          <!-- Bidang atap tenda & rangka -->
+          <path d="M520 163 L542 153 L536 165 Z" fill="#27342D"/>
+          <path d="M520 163 L556 164" stroke="#8D9A91" stroke-width="1.15"/>
+          <!-- Pintu tenda bercahaya hangat saat siap -->
+          <path d="M528 193 L533 171 L542 171 L546 193 Z" fill="#111613" stroke="#C6D0C8" stroke-width="1.35" stroke-linejoin="round"/>
+          <path class="beam" d="M529.5 192.5 L533.8 172.2 L541.2 172.2 L544.5 192.5 Z" fill="url(#boot-tent-glow)"/>
+          <!-- Tali pancang & garis landasan pad -->
+          <path d="M512 193 L504 193 M520 163 L506 193" stroke="#8D9A91" stroke-width="1.1" stroke-linecap="round"/>
+          <line x1="575" y1="193" x2="597" y2="193" stroke="#C6D0C8" stroke-width="2" stroke-linecap="round"/>
+          <rect class="led" x="583" y="188.5" width="6" height="2" rx="1"/>
+          <text class="tag" x="548" y="216">BASECAMP</text>
+        </g>
+
+        <!-- Titik suar antena (ujung 3 hop) -->
+        <circle class="lamp n0" cx="78" cy="108" r="5"/>
+        <circle class="lamp n1" cx="236" cy="134" r="5"/>
+        <circle class="lamp n2" cx="402" cy="68" r="5"/>
+        <circle class="lamp n3" cx="562" cy="92" r="5"/>
+      </svg>
+      <i class="ping"></i><i class="trail"></i><i class="packet"></i>
+    </div>
+
     <div class="tip">
-      <p class="stage" role="status" lang="en">Loading game</p>
+      <div class="rail-bar" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="status-row">
+        <p class="stage" role="status" aria-live="polite" lang="en">Loading game</p>
+        <p class="meta" lang="en">01 / 04 · Wi-Fi 2.4 GHz</p>
+      </div>
       <p class="words"></p>
     </div>
   </div>

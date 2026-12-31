@@ -4,12 +4,19 @@ import { tips } from './ui/tips'
 
 /** Kode permainan dimuat terpisah, sehingga layar muat dan kiatnya sudah hidup selama unduhan besar berjalan. */
 const STAGES = ['Loading game', 'Starting physics', 'Building world', 'Ready']
+const STAGE_META = [
+  '01 / 04 · Wi-Fi 2.4 GHz',
+  '02 / 04 · SiK 433 MHz',
+  '03 / 04 · Basecamp Link',
+  '04 / 04 · Tap or press any key',
+]
 /** Lama minimum tiap tahap terlihat, agar rantai sinyal terbaca pada perangkat cepat */
 const STAGE_MS = 750
 const TIP_MS = 5200
 
 const boot = document.getElementById('boot')!
 const stage = boot.querySelector<HTMLElement>('.stage')!
+const meta = boot.querySelector<HTMLElement>('.meta')
 const words = boot.querySelector<HTMLElement>('.words')!
 
 let next = Math.floor(Math.random() * tips.length)
@@ -45,6 +52,7 @@ function advance(): void {
     since = performance.now()
     boot.dataset.stage = String(shown)
     stage.textContent = STAGES[shown]!
+    if (meta) meta.textContent = STAGE_META[shown]!
   }
 }
 const ticker = setInterval(advance, 60)
@@ -63,7 +71,9 @@ function failed(error: unknown): void {
   console.error(error)
   clearInterval(ticker)
   clearInterval(cycle)
+  boot.dataset.error = ''
   stage.textContent = 'Load failed'
+  if (meta) meta.textContent = 'Connection interrupted'
   const again = document.createElement('button')
   again.textContent = 'Reload'
   again.lang = 'en'
