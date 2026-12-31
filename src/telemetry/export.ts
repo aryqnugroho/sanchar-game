@@ -47,6 +47,7 @@ export function toJson(run: Run): string {
       uav: config.uav,
       profiles: { wifi: `${config.profiles.wifi.id} (${config.profiles.wifi.kind})`, sik: `${config.profiles.sik.id} (${config.profiles.sik.kind})`, base: `${BASE_PROFILE_ID} (SCENARIO)` },
       configHash: `crc32:${crc32(JSON.stringify(setup)).toString(16).padStart(8, '0')}`,
+      ...(config.mission.conditions && { conditions: { time: config.mission.conditions.time, rain: config.mission.conditions.rain, lightning: config.mission.conditions.lightning, wind: config.mission.conditions.wind, profile: `${config.mission.conditions.profile.id} (${config.mission.conditions.profile.kind})` } }),
       units: { position: 'm', motion: 's', event: 'ms', power: 'dBm', ratio: 'dB', energy: '%' },
       result: run.outcome,
     },

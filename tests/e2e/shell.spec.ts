@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
+import { missions } from '../../content/missions'
 import { desc } from '../../src/ui/strings'
 import { SHOTS, TouchPilot, act, audio, deploy, keyboardPilot, mode, openBriefing, panel, seedSave, sheet, skip, snapshot } from './helpers'
 
-const ALL_OPEN = { schema: 1, completed: ['M01', 'M02', 'M03', 'M04', 'M05'] }
+const ALL_OPEN = { schema: 1, completed: missions.map((m) => m.id) }
 
 test('jeda membekukan simulasi, dan setiap pemicu memerlukan Resume', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
@@ -206,6 +207,7 @@ const inspectSheet = (page: Page, touch: boolean) => page.evaluate((min) => {
     if (min && Math.min(r.width, r.height) < 43.5) out.push(`${b.textContent!.trim() || b.className} ${r.width.toFixed(0)}×${r.height.toFixed(0)}`)
     if (b.scrollWidth > b.clientWidth + 1) out.push(`${b.textContent!.trim()} teks meluap`)
   }
+  for (const e of root.querySelectorAll<HTMLElement>('.facts-grid dd')) if (e.getBoundingClientRect().right > innerWidth + 0.5) out.push(`${e.textContent} keluar layar`)
   // Rencana misi tidak bergulir, jadi seluruh isinya harus muat dan peta tetap mendapat ruang.
   if (root.dataset.kind === 'plan') {
     const [top, bottom] = ['.plan-top', '.plan-bottom'].map((q) => root.querySelector(q)!.getBoundingClientRect()) as [DOMRect, DOMRect]
@@ -355,6 +357,38 @@ for (const [width, height] of [[1280, 720], [1024, 768], [1023, 768], [1100, 540
   })
 }
 
+for (const [width, height] of [[1280, 720], [844, 390], [667, 375], [390, 844], [360, 640]] as const) {
+  test(`T08 cuaca ${width}×${height}: briefing, HUD, dan pemilih suasana tidak bertumpuk`, async ({ browser }) => {
+    const touch = width < 1000
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 })
+    const page = await context.newPage()
+    const problems: Record<string, string[]> = {}
+    await seedSave(page, ALL_OPEN)
+    await act(page, 'training').click()
+    problems.training = await inspectSheet(page, touch)
+    await sheet(page, 'training').locator('.back').click()
+    for (const id of ['M08', 'M09', 'M10']) {
+      await openBriefing(page, id)
+      await expect(sheet(page, 'briefing').locator('.facts-grid')).toContainText('SYNTHETIC')
+      problems[`briefing ${id}`] = await inspectSheet(page, touch)
+      await page.screenshot({ path: `${SHOTS}/${width}x${height}-${id}-briefing.png` })
+      await act(page, 'deploy').click()
+      await page.waitForTimeout(300)
+      problems[`hud ${id}`] = await inspectHud(page, touch)
+      await page.locator('#telemetry').click()
+      await page.waitForTimeout(300)
+      problems[`telemetry ${id}`] = await inspectPanel(page, touch)
+      await page.screenshot({ path: `${SHOTS}/${width}x${height}-${id}-telemetry.png` })
+      await page.locator('#pause').click()
+      await act(page, 'ask-exit').click()
+      await act(page, 'exit').click()
+      await sheet(page, 'select').locator('.back').click()
+    }
+    expect(Object.fromEntries(Object.entries(problems).filter(([, p]) => p.length > 0))).toEqual({})
+    await context.close()
+  })
+}
+
 /** Isi Title harus muat, seluruh aksi dan logo terlihat, dan tidak ada teks di bawah ukuran minimum. */
 const inspectTitle = (page: Page) => page.evaluate(() => {
   const root = document.getElementById('sheet')!
@@ -464,6 +498,7 @@ test('A03 ringkasan hop membuka Telemetry pada tab yang sama, dan fokus keyboard
 test('T11 penyimpanan ditolak: permainan tetap berjalan dan pemain diberi tahu', async ({ page }) => {
   await page.addInitScript(() => { IDBFactory.prototype.open = () => { throw new DOMException('ditolak', 'SecurityError') } })
   await page.goto('/')
+  await act(page, 'start').waitFor()
   await expect(sheet(page, 'title')).toContainText(desc.saveBlocked)
   expect(await page.evaluate(() => window.__sancharTest.saveState())).toBe('BLOCKED')
   await deploy(page)
@@ -545,4 +580,47 @@ test('paket produksi: tanpa kait uji, tanpa permintaan eksternal, tetap berjalan
   expect(external).toEqual([])
   expect(errors).toEqual([])
   await context.close()
+})
+
+test('Layar muat menampilkan rantai sinyal dan kiat selama kode diunduh, lalu pergi', async ({ page }) => {
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/assets/main-*.js', async (route) => { await gate; await route.continue() })
+  await page.goto('/', { waitUntil: 'commit' })
+  const words = page.locator('#boot .words')
+  await expect(words.locator('strong')).not.toBeEmpty()
+  for (const [width, height] of [[1280, 720], [844, 390], [390, 844], [360, 640]] as const) {
+    await page.setViewportSize({ width, height })
+    for (const part of ['.logo', '.hops', '.stage', '.words']) await expect(page.locator(`#boot ${part}`)).toBeInViewport({ ratio: 0.99 })
+  }
+  const first = await words.textContent()
+  await expect(words).not.toHaveText(first!, { timeout: 8000 })
+  release()
+  await expect(page.locator('#boot')).toHaveCount(0, { timeout: 20_000 })
+  await expect(act(page, 'start')).toBeVisible()
+})
+
+test('Layar muat menawarkan muat ulang bila kode gagal diunduh', async ({ page }) => {
+  await page.route('**/assets/main-*.js', (route) => route.abort())
+  await page.goto('/')
+  await expect(page.locator('#boot button')).toBeVisible()
+  await page.unroute('**/assets/main-*.js')
+  await page.locator('#boot button').click()
+  await expect(act(page, 'start')).toBeVisible({ timeout: 20_000 })
+})
+
+test('Latar Title berganti ke suasana lain dan Start tetap bisa dipakai di tengah pergantian', async ({ page }) => {
+  const scene = () => page.evaluate(() => JSON.stringify([window.__sancharTest.mission().id, window.__sancharTest.mission().conditions?.time]))
+  await page.goto('/')
+  await expect(page.locator('#boot')).toHaveCount(0, { timeout: 20_000 })
+  const first = await scene()
+  await expect(page.locator('#still')).toBeVisible({ timeout: 25_000 })
+  await act(page, 'start').click()
+  await expect(sheet(page, 'briefing')).toBeVisible()
+  await expect(page.locator('#still')).toBeHidden({ timeout: 8000 })
+  expect(await page.evaluate(() => window.__sancharTest.mission().id)).toBe('M01')
+  await sheet(page, 'briefing').locator('.back').click()
+  await sheet(page, 'select').locator('.back').click()
+  await expect(page.locator('#still')).toBeHidden({ timeout: 15_000 })
+  expect(await scene()).not.toBe(first)
 })

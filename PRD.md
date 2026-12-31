@@ -1,7 +1,7 @@
 # SANCHAR — Product Requirements Document
 
 **Every Signal Matters.**  
-Versi 1.1 · 30 Desember 2026 · Spesifikasi pengembangan · Pendamping [GDD.md](GDD.md)
+Versi 1.3 · 31 Desember 2026 · Spesifikasi pengembangan · Pendamping [GDD.md](GDD.md)
 
 ## 1. Tujuan produk
 
@@ -20,7 +20,8 @@ Produk ditujukan bagi pengunjung demonstrasi proyek akhir yang baru mengenal tel
 | P0 — prototipe | Peta blok, UGV, satu node, paket, cache, putus dan pulih | Uji T02–T04 untuk satu node dan uji waktu T09 |
 | P1 — MVP | M01 lengkap, tiga node, multirotor, kedua jalur pengiriman, HUD, audio, penilaian, ekspor, simpan lokal | T01–T12, T16–T18 dan pengujian perangkat |
 | P2 — rilis penuh | M02–M05, fixed-wing, pemilihan UAV pada misi yang mendukung, kalibrasi dua hop | T13–T15 serta regresi P1 |
-| P3 — kandidat lanjutan | Dua UAV bersamaan, cuaca dinamis, gempa susulan dinamis, pemutaran ulang visual, integrasi dashboard | Evaluasi terpisah setelah P2 |
+| 1.3 — medan dan cuaca | M06–M10, bukit yang dapat didaki, waktu, hujan, petir, dan pemilih suasana di Training | T15, T19, serta M01–M05 identik |
+| P3 — kandidat lanjutan | Dua UAV bersamaan, gempa susulan dinamis, pemutaran ulang visual, integrasi dashboard | Evaluasi terpisah setelah P2 |
 
 Di luar cakupan awal terdapat multiplayer, pertempuran, monetisasi, dunia prosedural, dinamika terbang enam derajat kebebasan, kendali perangkat fisik, dan prediksi operasional kebencanaan. Ekspor simulasi tidak otomatis masuk ke basis data penelitian.
 
@@ -140,7 +141,8 @@ Identitas laporan dalam satu run adalah nodeId/bootId/seq. Identitas frame radio
 | T12 | Cocokkan jumlah laporan posko, paket unik dan kehilangan per hop pada ekspor dengan hasil layar. Nilai kosong tidak berubah menjadi nol. |
 | T13 | Uji fixed-wing dalam belokan, pergantian kontrol, loiter, batas peta dan pendekatan posko. Tidak pernah berhenti di udara. |
 | T14 | Jalankan pipeline kalibrasi kedua hop dan buktikan gerbang pada bagian 4. Verifikasi label di luar domain dan fallback profil. |
-| T15 | Selesaikan kelima misi menggunakan konfigurasi normal tanpa alat debug. Buktikan dua strategi M01 dan pilihan UAV M05. |
+| T15 | Selesaikan seluruh misi menggunakan konfigurasi normal tanpa alat debug. Buktikan dua strategi M01 dan pilihan UAV M05, M09, dan M10. |
+| T19 | Tanjakan memperlambat UGV dan Boost membantunya. Hujan memperpanjang jarak rem dan melemahkan sinyal, angin menghanyutkan UAV, petir menaikkan noise. Seed yang sama menghasilkan cuaca yang sama. Reduced Motion meniadakan kilat layar. |
 
 ## 8. Urutan kerja AI agent
 

@@ -32,7 +32,13 @@ export interface LinkSample {
   rssiDbm: number
   snrDb: number
   probability: number
+  /** Redaman tambahan oleh hujan. Hanya ada pada misi bercuaca. */
+  rainLossDb?: number
+  noiseDb?: number
 }
+
+/** Pengaruh udara pada satu hop saat ini. */
+export interface AirLoss { dbPerM: number, vegetationDb: number, noiseDb: number }
 
 export function validateProfile(p: RfProfile): void {
   const numbers = [p.d0M, p.p0Dbm, p.pathLossExponent, p.noiseDbm, p.snr50Db, p.transitionDb,
@@ -50,11 +56,18 @@ export const successProbability = (snrDb: number, p: RfProfile): number =>
 export const isDelivered = (u: number, probability: number): boolean => u < probability
 
 /** GDD §5.1: log-distance path loss, satu penalti per volume unik, dan shadowing. */
-export function evaluateLink(a: Vec3, b: Vec3, geometry: RfGeometry, p: RfProfile, shadowDb: number): LinkSample {
+export function evaluateLink(a: Vec3, b: Vec3, geometry: RfGeometry, p: RfProfile, shadowDb: number, air?: AirLoss): LinkSample {
   const distanceM = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z))
   const volumes = new Map(geometry.hits(a, b).map((h) => [h.volumeId, h.material]))
   let loss = 0
   for (const material of volumes.values()) loss += p.lossDb[material]
+  if (air) {
+    const wet = [...volumes.values()].filter((m) => m === 'vegetation').length
+    const rainLossDb = air.dbPerM * distanceM + air.vegetationDb * wet
+    const rssiDbm = p.p0Dbm - 10 * p.pathLossExponent * Math.log10(distanceM / p.d0M) - loss - rainLossDb + shadowDb
+    const snrDb = rssiDbm - p.noiseDbm - air.noiseDb
+    return { distanceM, obstacleIds: [...volumes.keys()], rssiDbm, snrDb, probability: successProbability(snrDb, p), rainLossDb, noiseDb: air.noiseDb }
+  }
   const rssiDbm = p.p0Dbm - 10 * p.pathLossExponent * Math.log10(distanceM / p.d0M) - loss + shadowDb
   const snrDb = rssiDbm - p.noiseDbm
   return { distanceM, obstacleIds: [...volumes.keys()], rssiDbm, snrDb, probability: successProbability(snrDb, p) }

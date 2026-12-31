@@ -15,12 +15,32 @@ import {
 export interface WorldUniforms {
   uTime: { value: number }
   uWind: { value: number }
+  /** Bayangan awan, tanah basah, rintik di air, lampu, dan porsi jendela yang menyala. Semuanya 0…1. */
+  uCloud: { value: number }
+  uWet: { value: number }
+  uRain: { value: number }
+  uLamps: { value: number }
+  uLit: { value: number }
 }
 
 export const createWorldUniforms = (): WorldUniforms => ({
   uTime: { value: 0 },
   uWind: { value: 1 },
+  uCloud: { value: 0.2 },
+  uWet: { value: 0 },
+  uRain: { value: 0 },
+  uLamps: { value: 0 },
+  uLit: { value: 0.45 },
 })
+
+const bindSky = (shader: { uniforms: Record<string, unknown> }, u: WorldUniforms): void => { Object.assign(shader.uniforms, { uTime: u.uTime, uCloud: u.uCloud, uWet: u.uWet, uRain: u.uRain, uLamps: u.uLamps, uLit: u.uLit }) }
+/** Bayangan awan lebar yang bergeser perlahan. Membaca mip kasar agar tepinya lembut. */
+const SKY_GLSL = `uniform float uTime; uniform float uCloud; uniform float uWet;
+float sancharCloud(vec2 p) {
+  float c = textureLod(uGrain, p * 0.0017 + uTime * vec2(0.0013, 0.0006), 3.5).r * 0.65 + textureLod(uGrain, p * 0.0043 - uTime * vec2(0.0009, 0.0004), 3.0).r * 0.35;
+  return 1.0 - uCloud * smoothstep(0.47, 0.6, c);
+}
+`
 
 const hasDom = () => typeof document !== 'undefined'
 
@@ -119,6 +139,23 @@ function makeContactShadowTexture(): Texture {
   return tex
 }
 
+/** Bulatan putih yang memudar lembut, untuk kabut lembah. */
+function makeSoftGlowTexture(): Texture {
+  if (!hasDom()) {
+    const fallback = new DataTexture(new Uint8Array([255, 255, 255, 120]), 1, 1, RGBAFormat)
+    fallback.needsUpdate = true
+    return fallback
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64)
+  for (const [k, a] of [[0, 0.9], [0.35, 0.55], [0.7, 0.16], [1, 0]] as const) g.addColorStop(k, `rgba(255, 255, 255, ${a})`)
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 128, 128)
+  return new CanvasTexture(canvas)
+}
+
 /** Tekstur sapuan angin lembut memudar halus di keempat tepi (bebas sudut kotak). */
 function makeSoftStreakTexture(): Texture {
   const w = 64
@@ -159,10 +196,12 @@ let cachedGroundGrain: Texture | null = null
 let cachedMasonryGrain: Texture | null = null
 let cachedContactShadow: Texture | null = null
 let cachedSoftStreak: Texture | null = null
+let cachedSoftGlow: Texture | null = null
 
 export const getGroundGrain = (): Texture => (cachedGroundGrain ??= makeGrainTexture(4101, 0.9, 0.15))
 export const getMasonryGrain = (): Texture => (cachedMasonryGrain ??= makeGrainTexture(8209, 0.85, 0.32))
 export const getContactShadowTexture = (): Texture => (cachedContactShadow ??= makeContactShadowTexture())
+export const getSoftGlowTexture = (): Texture => (cachedSoftGlow ??= makeSoftGlowTexture())
 export const getSoftStreakTexture = (): Texture => (cachedSoftStreak ??= makeSoftStreakTexture())
 
 /**
@@ -170,16 +209,21 @@ export const getSoftStreakTexture = (): Texture => (cachedSoftStreak ??= makeSof
  * Mempertahankan warna vertex low-poly sambil menambahkan butiran tekstur organik ruang-dunia
  * tanpa jahitan UV dan dengan pudar halus pada jarak pandang tinggi agar bebas kilau.
  */
-export function createGroundMaterial(): MeshStandardMaterial {
+export function createGroundMaterial(uniforms: WorldUniforms, layer = false): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.93,
     metalness: 0.0,
     envMapIntensity: 0.32,
+    // Jalan dan detail tipis menang atas padang di bawahnya, juga di lereng.
+    polygonOffset: layer,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
   })
   const grain = getGroundGrain()
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain }
+    bindSky(shader, uniforms)
     shader.vertexShader = 'varying vec3 vSancharWorldPos;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       `vec4 sancharWp = vec4(transformed, 1.0);
@@ -190,21 +234,25 @@ export function createGroundMaterial(): MeshStandardMaterial {
        vSancharWorldPos = sancharWp.xyz;
        #include <project_vertex>`,
     )
-    shader.fragmentShader = 'uniform sampler2D uGrain;\nvarying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform sampler2D uGrain;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
        float gClose = texture2D(uGrain, vSancharWorldPos.xz * 0.095).r - 0.5;
        float gMacro = texture2D(uGrain, vSancharWorldPos.xz * 0.022 + vec2(0.31, 0.17)).r - 0.5;
        float detailMix = 1.0 + gClose * 0.13 + gMacro * 0.11;
-       diffuseColor.rgb *= detailMix;`,
+       // Tanah basah lebih gelap, dengan cekungan yang mengilap.
+       float pool = uWet * smoothstep(0.02, 0.2, gMacro + gClose * 0.4);
+       diffuseColor.rgb *= detailMix * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.3 * uWet - 0.16 * pool);`,
     ).replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
        float gRough = texture2D(uGrain, vSancharWorldPos.xz * 0.075).r - 0.5;
-       roughnessFactor = clamp(roughnessFactor + gRough * 0.14, 0.72, 0.99);`,
+       roughnessFactor = clamp(roughnessFactor + gRough * 0.14, 0.72, 0.99);
+       roughnessFactor = mix(roughnessFactor, 0.62, uWet);
+       roughnessFactor = mix(roughnessFactor, 0.2, pool);`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-ground-pbr-v1'
+  mat.customProgramCacheKey = () => 'sanchar-ground-pbr-v2'
   return mat
 }
 
@@ -213,7 +261,7 @@ export function createGroundMaterial(): MeshStandardMaterial {
  * Menambahkan tekstur plester/genteng triplanar ringan, penggelapan bayangan kontak di dekat tanah,
  * dan pantulan lembut khusus kaca jendela serta panel surya.
  */
-export function createStructureMaterial(): MeshStandardMaterial {
+export function createStructureMaterial(uniforms: WorldUniforms): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.86,
@@ -223,6 +271,7 @@ export function createStructureMaterial(): MeshStandardMaterial {
   const grain = getMasonryGrain()
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain }
+    bindSky(shader, uniforms)
     shader.vertexShader = 'varying vec3 vSancharWorldPos;\nvarying vec3 vSancharWorldNorm;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       `vec4 sancharWp = vec4(transformed, 1.0);
@@ -236,7 +285,7 @@ export function createStructureMaterial(): MeshStandardMaterial {
        vSancharWorldNorm = normalize(mat3(modelMatrix) * sancharWn + vec3(1e-5));
        #include <project_vertex>`,
     )
-    shader.fragmentShader = 'uniform sampler2D uGrain;\nvarying vec3 vSancharWorldPos;\nvarying vec3 vSancharWorldNorm;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform sampler2D uGrain;\nuniform float uLamps;\nuniform float uLit;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\nvarying vec3 vSancharWorldNorm;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
        vec3 wn = abs(vSancharWorldNorm);
@@ -247,7 +296,8 @@ export function createStructureMaterial(): MeshStandardMaterial {
        float groundAo = mix(0.84, 1.0, smoothstep(0.0, 1.35, vSancharWorldPos.y));
        float verticalWall = 1.0 - wn.y;
        float aoMix = mix(1.0, groundAo, verticalWall * 0.85);
-       diffuseColor.rgb *= (1.0 + gFine * 0.11 + gMacro * 0.09) * aoMix;`,
+       float isWindow = 1.0 - smoothstep(0.004, 0.012, distance(diffuseColor.rgb, vec3(0.0612, 0.0844, 0.0782)));
+       diffuseColor.rgb *= (1.0 + gFine * 0.11 + gMacro * 0.09) * aoMix * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.18 * uWet);`,
     ).replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
@@ -256,10 +306,17 @@ export function createStructureMaterial(): MeshStandardMaterial {
        float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
        float isGlass = smoothstep(0.14, 0.07, lum) * (1.0 - abs(vSancharWorldNorm.y) * 0.6);
        float gloss = max(isBluePanel * 0.72, isGlass * 0.58);
-       roughnessFactor = clamp(mix(roughnessFactor, 0.24, gloss), 0.2, 0.96);`,
+       roughnessFactor = clamp(mix(roughnessFactor, 0.24, gloss), 0.2, 0.96) * (1.0 - 0.35 * uWet);`,
+    ).replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+       // Sebagian jendela menyala hangat saat gelap, dipilih per petak ruang-dunia.
+       vec3 room = floor(vSancharWorldPos / vec3(4.2, 3.6, 4.2));
+       float lit = step(fract(sin(dot(room, vec3(12.99, 78.23, 37.72))) * 43758.55), uLit);
+       totalEmissiveRadiance += vec3(1.0, 0.66, 0.3) * isWindow * lit * uLamps * 1.15;`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-structure-pbr-v1'
+  mat.customProgramCacheKey = () => 'sanchar-structure-pbr-v2'
   return mat
 }
 
@@ -276,7 +333,7 @@ export function createFoliageMaterial(uniforms: WorldUniforms, swayStrength = 0.
   })
   const grain = getGroundGrain()
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime
+    bindSky(shader, uniforms)
     shader.uniforms.uWind = uniforms.uWind
     shader.uniforms.uSway = { value: swayStrength }
     shader.uniforms.uGrain = { value: grain }
@@ -302,14 +359,14 @@ export function createFoliageMaterial(uniforms: WorldUniforms, swayStrength = 0.
        vSancharWorldPos = sancharWp.xyz;
        #include <project_vertex>`,
     )
-    shader.fragmentShader = 'uniform sampler2D uGrain;\nvarying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform sampler2D uGrain;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
        float leafTex = texture2D(uGrain, vSancharWorldPos.xz * 0.26 + vSancharWorldPos.y * 0.12).r - 0.5;
-       diffuseColor.rgb *= (1.0 + leafTex * 0.14);`,
+       diffuseColor.rgb *= (1.0 + leafTex * 0.14) * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.2 * uWet);`,
     )
   }
-  mat.customProgramCacheKey = () => `sanchar-foliage-pbr-${swayStrength.toFixed(3)}`
+  mat.customProgramCacheKey = () => `sanchar-foliage-pbr2-${swayStrength.toFixed(3)}`
   return mat
 }
 
@@ -472,7 +529,7 @@ export function createPuddleWaterMaterial(uniforms: WorldUniforms): MeshStandard
     depthWrite: false,
   })
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uniforms.uTime
+    bindSky(shader, uniforms)
     shader.vertexShader = 'varying vec2 vPuddleUv;\nvarying vec3 vPuddleWorld;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       `vPuddleUv = uv;
@@ -481,6 +538,7 @@ export function createPuddleWaterMaterial(uniforms: WorldUniforms): MeshStandard
        #include <project_vertex>`,
     )
     shader.fragmentShader = `uniform float uTime;
+      uniform float uRain;
       varying vec2 vPuddleUv;
       varying vec3 vPuddleWorld;
       float pHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -489,6 +547,13 @@ export function createPuddleWaterMaterial(uniforms: WorldUniforms): MeshStandard
         vec2 u = f * f * (3.0 - 2.0 * f);
         return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), u.x),
                    mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      // Cincin rintik hujan: satu tetes per petak dengan waktu jatuh acak.
+      float dropRing(vec2 p, float rate){
+        vec2 cell = floor(p); vec2 f = fract(p) - 0.5;
+        float age = fract(uTime * rate + pHash(cell) * 7.0);
+        float r = length(f - (vec2(pHash(cell + 3.1), pHash(cell + 8.7)) - 0.5) * 0.4);
+        return smoothstep(0.06, 0.0, abs(r - age * 0.42)) * (1.0 - age);
       }\n` + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
@@ -523,6 +588,7 @@ export function createPuddleWaterMaterial(uniforms: WorldUniforms): MeshStandard
        waterCol = mix(waterCol, vec3(0.52, 0.68, 0.70), sunGrad * 0.24);
        waterCol = mix(waterCol, vec3(0.70, 0.82, 0.83), windRipple * 0.36);
        waterCol = mix(waterCol, vec3(0.84, 0.90, 0.88), shoreShimmer * 0.30);
+       waterCol = mix(waterCol, vec3(0.80, 0.90, 0.94), uRain * 0.55 * (dropRing(wp * 0.62, 1.15) + dropRing(wp * 0.41 + 5.3, 0.9)));
 
        // Warna tepi lumpur basah yang sedikit bertekstur tanah.
        float mudGrain = pNoise(wp * 2.2) - 0.5;
@@ -541,6 +607,6 @@ export function createPuddleWaterMaterial(uniforms: WorldUniforms): MeshStandard
        roughnessFactor = clamp(mix(0.16 + rWave * 0.14, 0.86, edgeRough), 0.14, 0.92);`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-puddle-water-v3'
+  mat.customProgramCacheKey = () => 'sanchar-puddle-water-v4'
   return mat
 }

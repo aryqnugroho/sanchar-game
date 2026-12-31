@@ -3,7 +3,7 @@ import { createRng, type Rng } from '../core/rng'
 import type { Level, Structure } from '../world/level'
 import { tokens as t } from '../ui/theme'
 import { noise } from './ground'
-import { createStructureMaterial } from './materials'
+import { createStructureMaterial, type WorldUniforms } from './materials'
 import { Mesher } from './mesher'
 
 const PLASTER = '#E2D8C0'
@@ -236,6 +236,23 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
 
   hill: terraces,
 
+  /** Lentera bambu di tepi jalan. Cahayanya digambar terpisah agar mengikuti waktu. */
+  lamp(m, s) {
+    const { x, z } = mid(s)
+    m.cylinder('#8A7146', x, 0, z, 0.06, 0.09, s.height - 0.3, 6)
+    m.box('#5E4A2E', x, s.height - 0.42, z, 0.5, 0.06, 0.5)
+    m.box('#FFE2A6', x, s.height - 0.36, z, 0.32, 0.34, 0.32)
+    m.gable('#6E4B33', x, s.height - 0.02, z, 0.6, 0.6, 0.24)
+  },
+
+  /** Tiang listrik desa: tiang beton, palang, dan isolator. Kabel digambar di world.ts. */
+  pole(m, s) {
+    const { x, z } = mid(s)
+    m.cylinder('#A9A493', x, 0, z, 0.12, 0.2, s.height, 7)
+    m.box(TIMBER, x, s.height - 0.7, z, 1.9, 0.14, 0.14).box(TIMBER, x, s.height - 0.7, z, 0.14, 0.14, 1.9)
+    for (const k of [-0.8, 0.8]) m.box('#E9E4D4', x + k, s.height - 0.56, z, 0.12, 0.2, 0.12).box('#E9E4D4', x, s.height - 0.56, z + k, 0.12, 0.2, 0.12)
+  },
+
   river(m, s, rng, level) {
     const { x, z, w, d } = mid(s)
     m.flat('#B9A578', x, 0.064, z, w + (w > 60 ? 0 : 5), d)
@@ -289,11 +306,12 @@ export function paintStructure(m: Mesher, s: Structure, level: Level): void {
   painters[s.kind]?.(m, s, createRng(7, `cosmetic/${s.id}`), level)
 }
 
-export function createStructure(s: Structure, level: Level): BuiltStructure {
+export function createStructure(s: Structure, level: Level, uniforms: WorldUniforms): BuiltStructure {
   const m = new Mesher()
   paintStructure(m, s, level)
-  const material = createStructureMaterial()
+  const material = createStructureMaterial(uniforms)
   const mesh = new Mesh(m.build(true), material)
+  mesh.position.y = s.base ?? 0
   mesh.castShadow = mesh.receiveShadow = true
   return { structure: s, mesh, material }
 }

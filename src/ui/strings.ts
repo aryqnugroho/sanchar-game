@@ -19,6 +19,7 @@ export const label = {
   required: 'Required Objectives',
   bonus: 'Bonus',
   timeLimit: 'Time Limit',
+  conditions: 'Conditions',
   area: 'Area',
   uav: 'UAV',
   ugv: 'UGV',
@@ -83,7 +84,6 @@ export const label = {
   tutorial: 'Tutorial',
   reset: 'Reset Progress',
   unsupported: 'WebGL 2 Required',
-  startError: 'Unable to Start',
 } as const
 
 export const NODE_NAME: Record<NodeId, string> = { 1: 'SHM', 2: 'STABILITY', 3: 'VICTIM' }
@@ -124,7 +124,6 @@ export const desc = {
   aboutAudio: 'Musik dan efek suara dibuat langsung oleh program permainan.',
   aboutLibraries: 'Dibangun dengan Three.js dan Rapier. Huruf Inter dan JetBrains Mono memakai lisensi SIL OFL 1.1.',
   unsupported: 'Browser ini tidak mendukung WebGL 2. Gunakan Chrome, Edge, atau Safari versi terbaru dan aktifkan akselerasi perangkat keras.',
-  startError: 'Permainan gagal dimuat. Muat ulang halaman untuk mencoba lagi.',
 } as const
 
 export const missionText: Record<string, { intro: string, notes: string[] }> = {
@@ -133,6 +132,11 @@ export const missionText: Record<string, { intro: string, notes: string[] }> = {
   M03: { intro: 'Jembatan putus dan jalur radio posko padam. Laporan dari seberang sungai masih bisa diterima dari tepi barat.', notes: ['Jalur wireless posko mati sepanjang misi. UAV harus mendarat untuk menyerahkan data.'] },
   M04: { intro: 'Posko berada jauh di balik perbukitan. UGV mengumpulkan data, sedangkan UAV sayap tetap menjembatani jarak.', notes: ['UAV sayap tetap tidak bisa berhenti di udara. Gunakan Loiter untuk mengitari satu area.'] },
   M05: { intro: 'Klinik pesisir menangkap pola suara berulang. Laporan itu harus tiba di posko dalam 90 detik.', notes: ['Laporan VICTIM harus tiba paling lambat detik 90.', 'Multirotor bisa melayang di tempat. Fixed-wing lebih cepat, tetapi terus bergerak.'] },
+  M06: { intro: 'Sensor lereng berada di puncak bukit, sedangkan matahari segera terbenam. Ikuti jalan berkelok ke atas sebelum gelap.', notes: ['Tanjakan memperlambat UGV dan menguras energi. Boost membantu mendaki.', 'Badan bukit memutus radio di antara kedua sisinya.'] },
+  M07: { intro: 'Listrik desa padam sejak gempa. Ikuti lentera dan lampu suar untuk menemukan ketiga sensor.', notes: ['Genset posko diisi ulang pada detik 100 sampai 140. Selama itu jalur wireless posko mati.'] },
+  M08: { intro: 'Hujan muson menggenangi jalan utama. Sensor lereng dan dua pengungsian harus dilaporkan sebelum arungan naik.', notes: ['Jalan selatan pendek tetapi tergenang dalam. Jalan bukit lebih jauh dan hanya melewati arungan dangkal.', 'Jalan licin. Hujan juga memperpendek jangkauan radio.'] },
+  M09: { intro: 'Badai petir tertahan di antara dua punggung bukit. Kumpulkan laporan dan bawa pulang di tengah angin kencang.', notes: ['Petir menaikkan derau radio sesaat. Angin mendorong UAV menjauh dari jalurnya.', 'Jalur wireless posko padam 25 detik pada detik 60, 150, dan 240.'] },
+  M10: { intro: 'Kabut masih menutup lembah saat suara tertangkap di klinik. Kirim laporannya, lalu daki dua bukit sambil menunggu matahari terbit.', notes: ['Laporan VICTIM harus tiba paling lambat detik 110.', 'Kedua sensor lain berada di puncak bukit yang berbeda.'] },
 }
 
 export function badgeText(rule: BadgeRule): string {
@@ -140,7 +144,7 @@ export function badgeText(rule: BadgeRule): string {
     case 'OVERLAP': return 'Temukan titik tempat dua sensor terhubung kuat bersamaan.'
     case 'FRESH': return `Laporan SHM terbaru tiba dalam ${rule.withinMs / 1000} detik sejak dibuat.`
     case 'ALL_WIRELESS': return 'Kirim semua laporan lewat radio tanpa penyerahan di posko.'
-    case 'EARLY': return `Laporan VICTIM tiba dalam ${rule.byMs / 1000} detik.`
+    case 'EARLY': return `Laporan ${NODE_NAME[rule.nodeId]} tiba dalam ${rule.byMs / 1000} detik.`
   }
 }
 
@@ -190,6 +194,12 @@ export const hint = {
   uavReturn: 'Energi UAV mendekati batas untuk kembali. Arahkan ke posko.',
   uavLow: 'Energi UAV rendah. Segera kembali ke posko.',
   ugvLow: 'Energi UGV rendah. Pindahkan laporan ke UAV secepatnya.',
+  steep: 'Lereng terlalu curam. Ikuti jalan berkelok untuk naik.',
+  climbKeyboard: 'Tanjakan memperlambat UGV. Tahan Shift untuk mendaki lebih cepat.',
+  climbTouch: 'Tanjakan memperlambat UGV. Tahan Boost untuk mendaki lebih cepat.',
+  slippery: 'Jalan licin karena hujan. Rem lebih awal sebelum tikungan.',
+  wind: 'Angin mendorong UAV. Panah pada panel misi menunjukkan arah tiupnya.',
+  lightning: 'Petir menaikkan derau radio sesaat. Paket yang hilang akan dikirim ulang.',
   nodeDeadline: 'Tenggat laporan VICTIM hampir habis.',
   deadline: 'Waktu misi hampir habis.',
 } as const

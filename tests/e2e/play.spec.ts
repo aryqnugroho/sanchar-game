@@ -182,12 +182,13 @@ test('T02 keyboard: puing menahan UGV, lalu jalan memutar terbuka', async ({ pag
   await driveTo(page, pilot, { x: 121, z: 145 })
 })
 
-test('T15 sektor: M01 sampai M05 selesai berurutan di browser dengan hasil yang sama seperti di Node', async ({ page }) => {
+for (const [from, to] of [[0, 5], [5, 10]] as const) test(`T15 sektor: ${missions[from]!.id} sampai ${missions[to - 1]!.id} selesai berurutan di browser dengan hasil yang sama seperti di Node`, async ({ page }) => {
   test.setTimeout(240_000)
   await initPhysics()
   await page.setViewportSize({ width: 1280, height: 720 })
-  await openBriefing(page, 'M01')
-  for (const mission of missions) {
+  if (from) await seedSave(page, { schema: 1, completed: missions.slice(0, from).map((m) => m.id) })
+  await openBriefing(page, missions[from]!.id)
+  for (const mission of missions.slice(from, to)) {
     const uav = mission.uavOptions.at(-1)!
     const bot = solve(mission, uav)
     if (mission.uavOptions.length > 1) await act(page, 'choose-uav', uav).click()
@@ -199,10 +200,10 @@ test('T15 sektor: M01 sampai M05 selesai berurutan di browser dengan hasil yang 
     const result = await page.evaluate(() => ({ events: window.__sancharTest.events().length, tick: window.__sancharTest.snapshot().tick }))
     expect(result).toEqual({ events: bot.events.length, tick: bot.tick })
     await expect(sheet(page, 'report').locator('.total b')).toHaveText(String(bot.score().total))
-    if (mission !== missions.at(-1)) await act(page, 'next').click()
+    if (mission !== missions[to - 1]) await act(page, 'next').click()
     bot.dispose()
   }
-  await expect(act(page, 'next')).toHaveCount(0)
+  await expect(act(page, 'next')).toHaveCount(to === missions.length ? 0 : 1)
   expect(profiles.wifi.kind).toBe('SYNTHETIC')
 })
 

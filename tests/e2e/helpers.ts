@@ -4,7 +4,7 @@ import type { Snapshot } from '../../src/core/run'
 import type { Action, Command, SimEvent, UavType } from '../../src/core/types'
 import { VIEW_YAW } from '../../src/rendering/axes'
 import type { SaveData, SaveState } from '../../src/storage/save'
-import type { Point } from '../../src/world/level'
+import type { Mission, Point } from '../../src/world/level'
 import { route } from '../unit/driver'
 
 interface AudioInfo {
@@ -18,6 +18,7 @@ interface TestHook {
   ledger(): unknown[]
   stats(): { calls: number, triangles: number }
   mode(): string
+  mission(): Mission
   save(): SaveData
   saveState(): SaveState
   exports(): { json: string, csv: string }

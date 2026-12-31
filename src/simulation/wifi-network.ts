@@ -2,7 +2,7 @@ import { EventQueue } from '../core/queue'
 import { createRng, type Rng } from '../core/rng'
 import { reportKey, type EmitEvent, type NodeId, type Report, type Vec3 } from '../core/types'
 import type { SensorNode } from '../world/level'
-import { evaluateLink, isDelivered, nextShadow, validateProfile, type LinkSample, type RfGeometry, type RfProfile } from './rf/propagation'
+import { evaluateLink, isDelivered, nextShadow, validateProfile, type AirLoss, type LinkSample, type RfGeometry, type RfProfile } from './rf/propagation'
 import { Association, NodeBuffer, WIFI, ZoneTracker, dataState, decodeDatagram, encodeDatagram, isUsable, nextEma, type DataState } from './protocol/wifi'
 
 const RF_PERIOD_TICKS = 6 // 10 Hz
@@ -19,6 +19,7 @@ export interface NodeSnapshot {
   snrDb: number | null
   emaDbm: number | null
   distanceM: number
+  rainLossDb?: number
   obstacleIds: string[]
   report: Report | null
   ageMs: number | null
@@ -89,12 +90,12 @@ export class WifiNetwork {
     for (const node of this.nodes) this.queue.push(WIFI.sampleOffsetMs[node.config.id], { kind: 'sample', node })
   }
 
-  step(tick: number, nowMs: number, ugvAntenna: Vec3, powered: boolean): void {
+  step(tick: number, nowMs: number, ugvAntenna: Vec3, powered: boolean, air?: AirLoss): void {
     this.now = nowMs
     if (tick % RF_PERIOD_TICKS === 0) {
       for (const node of this.nodes) {
         if (tick > 0) node.shadowDb = nextShadow(node.shadowDb, this.profile, node.rng.shadow)
-        node.sample = evaluateLink(node.antenna, ugvAntenna, this.geometry, this.profile, node.shadowDb)
+        node.sample = evaluateLink(node.antenna, ugvAntenna, this.geometry, this.profile, node.shadowDb, air)
       }
     }
     if (!powered) for (const node of this.nodes) if (node.association.associated) this.lose(node, 'UGV_POWER')
@@ -215,6 +216,7 @@ export class WifiNetwork {
         emaDbm: n.emaDbm,
         distanceM: n.sample.distanceM,
         obstacleIds: n.sample.obstacleIds,
+        rainLossDb: n.sample.rainLossDb,
         report: latest,
         ageMs: lastRxMs === null ? null : this.now - lastRxMs,
         pdrPct: tracker.pdrPct,

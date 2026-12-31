@@ -1,4 +1,4 @@
-# SANCHAR • Arsitektur runtime 1.2
+# SANCHAR • Arsitektur runtime 1.3
 
 Acuan [PRD.md](PRD.md) §§5–7 dan [GDD.md](GDD.md) §§2–6.
 
@@ -6,7 +6,9 @@ Acuan [PRD.md](PRD.md) §§5–7 dan [GDD.md](GDD.md) §§2–6.
 
 | Ingin mengubah | Mulai dari |
 |---|---|
-| Misi, peta, tenggat, titik awal | content/m01.ts sampai m05.ts, pembantu di content/build.ts |
+| Misi, peta, tenggat, titik awal | content/m01.ts sampai m10.ts, pembantu di content/build.ts |
+| Bukit dan tinggi tanah | src/world/relief.ts (`heightAt` satu-satunya sumber tinggi), `Level.relief` di berkas misi |
+| Cuaca dan waktu | content/weather-synthetic-v1.ts (koefisien dan preset), src/world/weather.ts, `Mission.conditions` |
 | Laju, belok, Boost, energi | src/vehicles: ugv.ts, uav.ts, boost.ts |
 | Urutan tick, pemulihan, skor akhir run | src/core/run.ts |
 | Syarat menang, skor, SCORE_VERSION | src/missions/rules.ts |
@@ -14,10 +16,12 @@ Acuan [PRD.md](PRD.md) §§5–7 dan [GDD.md](GDD.md) §§2–6.
 | Paket, cache, ACK, penyerahan | src/simulation: wifi-network.ts, sik-link.ts, base-link.ts, protocol |
 | Saran rute di briefing | src/world/route.ts, digambar oleh src/ui/plan.ts |
 | Kamera, bayangan, efek | src/rendering: view.ts, effects.ts, vehicles.ts, ground.ts |
+| Warna langit, lampu, hujan, petir | src/rendering: atmosphere.ts, lights.ts, weather-fx.ts |
 | Layar menu dan laporan | src/ui/screens.ts, teksnya di src/ui/strings.ts |
 | HUD, penanda, petunjuk | src/ui/hud.ts, hints.ts, status.ts |
 | Training dan Field Guide | content/training.ts memakai freeRoam pada Run (termasuk swapUav). src/ui/training.ts melacak tujuh langkah dan klasifikasi penghalang radio. src/main.ts mengatur sesi tanpa applyResult. |
 | Panel peta dan telemetri | src/ui/panel.ts membuka mapPanel atau telemetryPanel dari screens.ts |
+| Layar muat, kiat, latar Title | index.html dan src/boot.ts (masuk paling awal, lalu memuat src/main.ts), src/ui/tips.ts, src/ui/preview.ts |
 | Alur layar, jeda, audio, input | src/main.ts, src/ui/input.ts, src/audio/engine.ts |
 | Simpanan dan ekspor | src/storage/save.ts, src/telemetry/export.ts |
 | Ukuran, warna, titik henti | src/ui/theme.ts, src/ui/style.css |
@@ -45,6 +49,8 @@ Keyboard dan pointer menghasilkan command → core menjalankan tick → kendaraa
 
 Gunakan accumulator riil untuk tick tetap. Satu tick = 1/60 detik. RF setiap 6 tick, HUD tiap 6–15 tick dan jejak tiap 30 tick. Interpolasi visual tidak memberi masukan balik. Tangani keterlambatan panjang dengan jeda eksplisit dan pemberitahuan, jangan membuang event untuk mengejar FPS. Tanggal sistem hanya untuk metadata ekspor.
 
+Embusan angin dan petir memakai aliran RNG berseed sendiri. Misi tanpa `conditions` dan peta tanpa `relief` melewati jalur lama, sehingga M01–M05 menghasilkan event dan skor yang sama seperti versi 1.2 (tests/unit/baseline.test.ts).
+
 Urutkan command berdasarkan tick dan nomor urut. Event memiliki dueMs dan serial monoton. Kerjakan semua dueMs ≤ waktu tick saat ini sebelum keputusan akhir sesuai GDD. Gunakan identitas run dan serial untuk mencegah audio ganda. Retry membuat runId baru, seed dan konfigurasi sama. Abaikan callback terlambat yang membawa runId lama. Pada uji determinisme, keluarkan runId dan timestamp host dari pembandingan.
 
 ## Manifest dan persistensi
@@ -58,4 +64,5 @@ IndexedDB memisahkan settings, progression dan bestScores. Kunci skor mencakup m
 - Satu instance renderer, satu audio context setelah gestur dan satu loop utama. Dispose geometri, material, tekstur, event listener dan audio node yang sudah tidak digunakan. Uji lima retry tanpa pertambahan listener.
 - Preload aset esensial M01, muat sektor berikut sesuai permintaan. Tidak ada permintaan eksternal saat gameplay. Bila model dekorasi hilang gunakan fallback lokal. Jika konfigurasi misi rusak, tampilkan Return to Menu dengan alasan Indonesia.
 - Unit test headless untuk reducer, tick, fixture radio dan skor. Integration test menggunakan fake world serta ACK timeout. Browser test hanya memakai kontrol nyata atau fixture khusus build test. Jangan sertakan panel manipulasi tujuan di produksi.
+- Setiap lampu asli dihitung untuk seluruh layar, jadi hanya sorot UGV dan UAV yang memakainya. Cahaya lain berupa genangan aditif. GameView.load menyiapkan shader efek tersembunyi agar bingkai tidak tertahan saat efek pertama muncul.
 - Ukur p95 waktu frame dan jumlah draw calls sebelum optimasi. Pertimbangkan worker hanya setelah profiler menunjukkan hambatan. Jangan mengganti arsitektur saat masalah hanya berupa aset terlalu besar.

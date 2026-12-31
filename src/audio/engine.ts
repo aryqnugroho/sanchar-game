@@ -43,6 +43,9 @@ export class AudioEngine {
   private layers: Record<Layer, GainNode>
   private motor: Motor
   private wind: { gain: GainNode, source: AudioScheduledSourceNode }
+  private rain: GainNode
+  private crickets: GainNode
+  private lastStrike = 0
   private step = 0
   private nextAt = 0
   private playing = false
@@ -93,7 +96,18 @@ export class AudioEngine {
     sweep.connect(sway.frequency)
     const lfo = synth.osc('sine', 0.09, sweep)
     this.wind = { gain: windGain, source: synth.noise(sway) }
-    for (const s of [...this.motor.sources, this.wind.source, lfo]) s.start()
+    // Hujan: desis lebar dan rintik lebih rendah. Jangkrik: nada tinggi yang diputus-putus cepat.
+    this.rain = synth.gain(0, this.buses.ambience)
+    const hiss = synth.noise(synth.filter('highpass', 1700, 0.3, synth.gain(0.5, this.rain)))
+    const patter = synth.noise(synth.filter('bandpass', 720, 0.5, synth.gain(0.9, this.rain)))
+    this.crickets = synth.gain(0, this.buses.ambience)
+    const chirp = synth.gain(0.5, this.crickets)
+    const night = [synth.osc('sine', 4300, chirp), synth.osc('sine', 4720, chirp)]
+    const depth = ctx.createGain()
+    depth.gain.value = 0.5
+    depth.connect(chirp.gain)
+    const flutter = synth.osc('square', 13, depth)
+    for (const s of [...this.motor.sources, this.wind.source, lfo, hiss, patter, ...night, flutter]) s.start()
   }
 
   private get now(): number { return this.ctx.currentTime }
@@ -116,7 +130,7 @@ export class AudioEngine {
     this.delivered = 0
     this.airborne = this.acquired = this.sikLost = this.wasInWater = this.wasSinking = false
     this.lastSplashAt = this.lastBumpAt = -Infinity
-    this.step = 0
+    this.step = this.lastStrike = 0
     this.duck.gain.cancelScheduledValues(this.now)
     this.ramp(this.duck.gain, 1, 0.02)
     this.retire(this.ending, 0.05)
@@ -301,6 +315,7 @@ export class AudioEngine {
   /** Motor mengikuti kelajuan kendaraan aktif, angin mengikuti ketinggian, plus tekstur permukaan & lubang gempa. */
   update(s: Snapshot | null, level?: Level): void {
     const { motor, wind } = this
+    this.weather(s)
     if (!s || s.outcome.status !== 'RUNNING') {
       this.ramp(motor.gain.gain, 0, 0.15)
       this.ramp(wind.gain.gain, s ? 0.05 : 0, 0.3)
@@ -352,6 +367,19 @@ export class AudioEngine {
     }
   }
 
+  /** Hujan, jangkrik, dan guntur yang tertunda menurut jarak sambaran ke kendaraan aktif. */
+  private weather(s: Snapshot | null): void {
+    const w = s?.outcome.status === 'RUNNING' ? s.weather : null
+    this.ramp(this.rain.gain, (w?.rain ?? 0) * 0.075, 0.5)
+    this.ramp(this.crickets.gain, w && w.rain === 0 && w.time !== 'Day' ? (w.time === 'Night' ? 0.011 : 0.006) : 0, 0.8)
+    if (!s || !w?.strike || w.strike.index === this.lastStrike) return
+    this.lastStrike = w.strike.index
+    const me = s.active === 'ugv' ? s.ugv : s.uav
+    const distance = Math.hypot(w.strike.x - me.x, w.strike.z - me.z)
+    const near = Math.max(0, 1 - distance / 700)
+    this.synth.thunder(this.buses.ambience, this.now + 0.03 + distance / 340, 0.22 + 0.3 * near, near)
+  }
+
   /** Skenario terpadat untuk pengukuran: semua lapisan, motor penuh, dan isyarat berurutan. */
   renderDense(seconds: number): void {
     this.world.gain.value = 1
@@ -361,11 +389,13 @@ export class AudioEngine {
     this.motor.gain.gain.value = 0.16
     this.motor.grit.gain.value = 0.3
     this.wind.gain.gain.value = 0.18
+    this.rain.gain.value = 0.075
     this.schedule(seconds)
     const at = this.now
     const { synth, buses } = this
     for (let t = 2; t < seconds - 3; t += 4) {
       synth.wood(buses.alerts, at + t, 0.6, 460)
+      if (t % 12 === 2) synth.thunder(buses.ambience, at + t, 0.52, 1)
       synth.thud(buses.alerts, at + t, 0.55)
       synth.metal(buses.alerts, at + t + 0.1, 0.24, note(D3 + 24), 0.3)
       synth.metal(buses.alerts, at + t + 0.1, 0.2, note(D3 + 12), 1.1)

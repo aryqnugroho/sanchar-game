@@ -25,6 +25,20 @@ function paintLevel(level: Level): HTMLCanvasElement {
     c.fillStyle = color
     c.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0)
   }
+  // Bukit yang dapat didaki: warna makin terang ke puncak dengan garis kontur tiap 20% ketinggian.
+  for (const m of level.relief ?? []) for (let k = 0; k < 5; k++) {
+    const want = k / 5 + 0.02
+    let [lo, hi] = [0, 1]
+    for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (mid * mid * (3 - 2 * mid) < want) lo = mid; else hi = mid }
+    const r = 1 - lo * (1 - m.top)
+    c.beginPath()
+    c.ellipse(m.x, m.z, m.rx * r, m.rz * r, 0, 0, Math.PI * 2)
+    c.fillStyle = ['#A3AD74', '#B0B67F', '#BEC08B', '#CCCA98', '#DAD5A8'][k]!
+    c.fill()
+    c.strokeStyle = 'rgb(94 84 52 / .5)'
+    c.lineWidth = n / 420
+    c.stroke()
+  }
   for (const p of level.paddies) {
     box('#97AB69', p)
     c.strokeStyle = '#B7C585'

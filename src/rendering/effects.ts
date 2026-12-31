@@ -8,6 +8,14 @@ import { getSoftStreakTexture } from './materials'
 const DASHES = 36
 const AXIS = new Vector3(1, 0, 0)
 
+/** Tinggi tanah untuk semua efek yang menempel di permukaan. Diganti saat peta dimuat. */
+let groundY: (x: number, z: number) => number = () => 0
+let flatGround = true
+export function setGround(height: ((x: number, z: number) => number) | null): void {
+  flatGround = height === null
+  groundY = height ?? (() => 0)
+}
+
 export type LinkQuality = 'OK' | 'WEAK' | 'OFF'
 export const HOP_COLOR: Record<Hop, string> = { wifi: t.ink, sik: t.air, base: t.signal }
 
@@ -93,8 +101,22 @@ export class GroundRing {
       this.radius = radius
       this.width = width
     }
+    if (!flatGround) { this.drape(x, y, z); y = 0 }
+    else if (this.draped) { this.radius = 0; this.draped = ''; return this.show(x, y, z, radius, width) }
     this.mesh.position.set(x, y, z)
     this.mesh.visible = true
+  }
+
+  private draped = ''
+  /** Di peta berbukit setiap titik cincin mengikuti tanah di bawahnya. */
+  private drape(x: number, y: number, z: number): void {
+    const key = `${x.toFixed(1)},${z.toFixed(1)},${this.radius},${this.width}`
+    if (key === this.draped) return
+    this.draped = key
+    const p = this.mesh.geometry.getAttribute('position')
+    for (let i = 0; i < p.count; i++) p.setY(i, groundY(x + p.getX(i), z + p.getZ(i)) + y + 0.15)
+    p.needsUpdate = true
+    this.mesh.geometry.computeBoundingSphere()
   }
 
   hide(): void { this.mesh.visible = false }
@@ -166,7 +188,7 @@ export class Dust {
       p.ageMs += dtMs
       const k = p.ageMs / p.lifeMs
       const s = k < 1 ? p.size * (0.4 + k * 1.5) * Math.min(1, (1 - k) * 2.2) : 0
-      this.mesh.setMatrixAt(i, m.compose(new Vector3(p.x + p.dx * k, 0.25 + k * 0.9, p.z + p.dz * k), still, new Vector3(s, s * 0.75, s)))
+      this.mesh.setMatrixAt(i, m.compose(new Vector3(p.x + p.dx * k, groundY(p.x, p.z) + 0.25 + k * 0.9, p.z + p.dz * k), still, new Vector3(s, s * 0.75, s)))
     })
     this.mesh.instanceMatrix.needsUpdate = true
   }
@@ -201,9 +223,11 @@ export class SkidMarks {
       if (length < 0.35) return
       if (length < 4) {
         const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(-dx, -dz))
+        const base = groundY(x - dx / 2, z - dz / 2)
+        if (!flatGround) turn.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.atan2(groundY(x, z) - groundY(this.last.x, this.last.z), length)))
         const [cx, cz] = [Math.cos(heading), Math.sin(heading)]
         for (const side of [-0.95, 0.95]) {
-          this.mesh.setMatrixAt(this.next, new Matrix4().compose(new Vector3(x - dx / 2 + cx * side, y, z - dz / 2 + cz * side), turn, new Vector3(0.34, 1, length * 1.08)))
+          this.mesh.setMatrixAt(this.next, new Matrix4().compose(new Vector3(x - dx / 2 + cx * side, flatGround ? y : Math.max(base, groundY(x - dx / 2 + cx * side, z - dz / 2 + cz * side)) + y + 0.14, z - dz / 2 + cz * side), turn, new Vector3(0.34, 1, length * 1.08)))
           this.next = (this.next + 1) % MARKS
           this.mesh.count = Math.max(this.mesh.count, this.next || MARKS)
         }
@@ -288,7 +312,7 @@ export class CoverageLayer {
     let i = 0
     for (const c of cells.values()) {
       if (i >= MAX_CELLS) break
-      this.mesh.setMatrixAt(i, m.makeTranslation(c.x, 0.12, c.z))
+      this.mesh.setMatrixAt(i, m.makeTranslation(c.x, groundY(c.x, c.z) + (flatGround ? 0.12 : 0.5), c.z))
       this.mesh.setColorAt(i++, color.set(c.usable === 0 ? COVERAGE_COLOR.none : vehicle === 'uav' ? COVERAGE_COLOR.sik : c.usable === 1 ? COVERAGE_COLOR.one : COVERAGE_COLOR.many))
     }
     this.mesh.count = i
@@ -831,7 +855,7 @@ export class ImpactBurst {
         s.ry += s.vry * dt
         const shrink = k > 0.68 ? 1 - (k - 0.68) / 0.32 : 1
         TMP_QUAT.setFromEuler(TMP_EULER.set(s.rx, s.ry, s.rz))
-        TMP_MAT.compose(TMP_POS.set(s.x, s.y, s.z), TMP_QUAT, TMP_SCALE.set(s.sx * shrink, s.sy * shrink, s.sz * shrink))
+        TMP_MAT.compose(TMP_POS.set(s.x, groundY(s.x, s.z) + s.y, s.z), TMP_QUAT, TMP_SCALE.set(s.sx * shrink, s.sy * shrink, s.sz * shrink))
       } else {
         TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
       }
@@ -850,7 +874,7 @@ export class ImpactBurst {
         const spd = Math.hypot(p.vx, p.vz)
         TMP_QUAT.setFromEuler(TMP_EULER.set(0, Math.atan2(p.vx, p.vz), 0))
         const len = Math.max(0.4, Math.min(1.8, spd * 0.14)) * (1 - k * 0.65)
-        TMP_MAT.compose(TMP_POS.set(p.x, Math.max(0.08, p.y), p.z), TMP_QUAT, TMP_SCALE.set(1 - k * 0.6, 1 - k * 0.6, len))
+        TMP_MAT.compose(TMP_POS.set(p.x, groundY(p.x, p.z) + Math.max(0.08, p.y), p.z), TMP_QUAT, TMP_SCALE.set(1 - k * 0.6, 1 - k * 0.6, len))
       } else {
         TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
       }
@@ -868,7 +892,7 @@ export class ImpactBurst {
         p.vx *= Math.exp(-dt * 3.5)
         p.vz *= Math.exp(-dt * 3.5)
         const s = p.size * (0.45 + k * 1.45) * Math.min(1, (1 - k) * 2.4)
-        TMP_MAT.compose(TMP_POS.set(p.x, p.y, p.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.78, s))
+        TMP_MAT.compose(TMP_POS.set(p.x, groundY(p.x, p.z) + p.y, p.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.78, s))
       } else {
         TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
       }
@@ -882,7 +906,7 @@ export class ImpactBurst {
       if (k < 1) {
         const ease = 1 - (1 - k) * (1 - k)
         const rad = r.from + (r.to - r.from) * ease
-        if (1 - k > 0.1) TMP_MAT.compose(TMP_POS.set(r.x, 0.14, r.z), STILL_QUAT, TMP_SCALE.set(rad, 1, rad))
+        if (1 - k > 0.1) TMP_MAT.compose(TMP_POS.set(r.x, groundY(r.x, r.z) + 0.14, r.z), STILL_QUAT, TMP_SCALE.set(rad, 1, rad))
         else TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
       } else {
         TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
@@ -1467,8 +1491,10 @@ export class AmbientLife {
     scene.add(this.birds, this.motes)
   }
 
-  update(focusX: number, focusZ: number, dtMs: number, calm: boolean): void {
-    this.birds.visible = this.motes.visible = !calm
+  /** birds false saat malam atau hujan, ketika burung berteduh. */
+  update(focusX: number, focusZ: number, dtMs: number, calm: boolean, birds = true): void {
+    this.motes.visible = !calm
+    this.birds.visible = !calm && birds
     if (calm) return
     this.timeS += dtMs / 1000
     const tS = this.timeS
@@ -1492,7 +1518,7 @@ export class AmbientLife {
       const m = this.moteSeeds[i]!
       const x = wrap(m.ox + tS * m.drift * 1.35, focusX)
       const z = wrap(m.oz + tS * m.drift * 0.65 + Math.sin(tS * 1.2 + m.phase) * 2.5, focusZ)
-      const y = m.y + Math.sin(tS * 1.8 + m.phase) * 1.1
+      const y = groundY(x, z) + m.y + Math.sin(tS * 1.8 + m.phase) * 1.1
       TMP_QUAT.setFromEuler(TMP_EULER.set(tS * 1.6 + m.phase, tS * 2.1, tS * 1.1))
       TMP_MAT.compose(TMP_POS.set(x, y, z), TMP_QUAT, TMP_SCALE.setScalar(m.scale))
       this.motes.setMatrixAt(i, TMP_MAT)

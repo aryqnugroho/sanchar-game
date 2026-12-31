@@ -43,6 +43,7 @@ export function selectHint(s: Snapshot, c: HintContext): Hint | null {
     const id = last.COLLISION.reason ?? ''
     return obstacle(id.includes('rubble') ? hint.rubble : id === 'river' || id === 'sea' ? hint.river : id.startsWith('boundary') ? hint.boundary : hint.collision)
   }
+  if (s.active === 'ugv' && Math.abs(ugv.grade) > 0.55 && ugv.groundSpeed < 4) return obstacle(hint.steep)
   if (s.active === 'uav' && uav.blockedId) return obstacle(uav.blockedId === 'boundary' ? hint.boundary : hint.uavBlocked)
   if (s.base.handover !== null) return teach(hint.handover)
 
@@ -63,6 +64,11 @@ export function selectHint(s: Snapshot, c: HintContext): Hint | null {
     if (mission.needsLoiter && s.goals.loiter === false && s.sik.state === 'CONNECTED' && uav.phase === 'FLY') return teach(hint.loiter)
     if (carrying && !s.base.up) return teach(s.base.reason === 'OUTAGE' ? hint.carryLocal : hint.carry)
   }
+  const w = s.weather
+  if (w && since('LIGHTNING') < 3500 && (w.strike?.index ?? 9) <= 2) return teach(hint.lightning)
+  if (s.active === 'ugv' && ugv.grade > 0.13 && !ugv.boosting && ugv.groundSpeed < 10) return teach(c.touch ? hint.climbTouch : hint.climbKeyboard)
+  if (w && w.rain > 0 && s.active === 'ugv' && c.movedM > 25 && c.movedM < 110) return teach(hint.slippery)
+  if (w && s.active === 'uav' && uav.phase === 'FLY' && Math.hypot(w.wind.x, w.wind.z) > 3 && since('TAKE_OFF') < 11_000) return teach(hint.wind)
   if (since('NODE_STALE') < 5000 && s.active === 'ugv') {
     const node = s.nodes.find((n) => `N${n.id}` === last.NODE_STALE?.txId)
     return teach(node && node.obstacleIds.length > 0 ? hint.blocked : hint.stale)

@@ -1,0 +1,74 @@
+import '@fontsource-variable/inter'
+import '@fontsource-variable/jetbrains-mono'
+import { tips } from './ui/tips'
+
+/** Kode permainan dimuat terpisah, sehingga layar muat dan kiatnya sudah hidup selama unduhan besar berjalan. */
+const STAGES = ['Loading game', 'Starting physics', 'Building world', 'Ready']
+/** Lama minimum tiap tahap terlihat, agar rantai sinyal terbaca pada perangkat cepat */
+const STAGE_MS = 750
+const TIP_MS = 5200
+
+const boot = document.getElementById('boot')!
+const stage = boot.querySelector<HTMLElement>('.stage')!
+const words = boot.querySelector<HTMLElement>('.words')!
+
+let next = Math.floor(Math.random() * tips.length)
+function tell(): void {
+  const [term, text] = tips[next]!
+  // Langkah 4 tidak membagi 15, sehingga setiap kiat muncul sekali sebelum berulang.
+  next = (next + 4) % tips.length
+  const name = document.createElement('strong')
+  name.lang = 'en'
+  name.textContent = term
+  words.replaceChildren(name, text)
+  delete words.dataset.swap
+}
+tell()
+const cycle = setInterval(() => { words.dataset.swap = ''; setTimeout(tell, 300) }, TIP_MS)
+
+let done = 0
+let shown = 0
+let skip = false
+let since = performance.now()
+
+function advance(): void {
+  if (shown === 3) {
+    if (!skip && performance.now() - since < STAGE_MS) return
+    clearInterval(ticker)
+    clearInterval(cycle)
+    removeEventListener('pointerdown', hurry, true)
+    removeEventListener('keydown', hurry, true)
+    boot.dataset.leaving = ''
+    setTimeout(() => boot.remove(), 750)
+  } else if (done > shown && (skip || performance.now() - since >= STAGE_MS)) {
+    shown = skip ? done : shown + 1
+    since = performance.now()
+    boot.dataset.stage = String(shown)
+    stage.textContent = STAGES[shown]!
+  }
+}
+const ticker = setInterval(advance, 60)
+
+/** Ketukan atau tombol apa pun melewati sisa animasi bila permainan sudah siap. */
+function hurry(e: Event): void {
+  if (done < 3) return
+  e.preventDefault()
+  e.stopPropagation()
+  skip = true
+}
+addEventListener('pointerdown', hurry, true)
+addEventListener('keydown', hurry, true)
+
+function failed(error: unknown): void {
+  console.error(error)
+  clearInterval(ticker)
+  clearInterval(cycle)
+  stage.textContent = 'Load failed'
+  const again = document.createElement('button')
+  again.textContent = 'Reload'
+  again.lang = 'en'
+  again.addEventListener('click', () => location.reload())
+  words.replaceChildren('Permainan gagal dimuat. Periksa koneksi, lalu muat ulang halaman.', document.createElement('br'), again)
+}
+
+import('./main').then(({ start }) => start((n) => { done = n })).catch(failed)

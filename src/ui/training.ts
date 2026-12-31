@@ -16,6 +16,7 @@ const tasks = {
 /** Klasifikasi penghalang radio dalam bahasa Inggris untuk status teknis singkat. */
 export function obstructionLabel(mission: Mission, ids: string[]): 'Trees' | 'Hill' | 'Building' | null {
   if (!ids.length) return null
+  if (mission.level.relief?.some(m => ids.includes(m.id))) return 'Hill'
   const obstacles = mission.level.structures.filter(o => ids.includes(o.id))
   if (obstacles.some(o => o.rf === 'vegetation')) return 'Trees'
   if (obstacles.some(o => o.kind === 'hill')) return 'Hill'

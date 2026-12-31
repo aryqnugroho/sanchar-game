@@ -1,6 +1,6 @@
 # SANCHAR • Sistem visual, bahasa dan audio
 
-Versi 1.2 · Every Signal Matters. · Berlaku untuk web PC (lanskap) dan ponsel (potret dan lanskap).
+Versi 1.3 · Every Signal Matters. · Berlaku untuk web PC (lanskap) dan ponsel (potret dan lanskap).
 
 ## 1. Identitas dan komposisi
 
@@ -36,7 +36,9 @@ Definisikan satu sumber token tema. Gunakan CSS custom properties untuk HUD dan 
 
 Gunakan kamera orthographic dengan pandangan tetap yang diputar 30° dari utara. Panah N di minimap dan peta menunjukkan arahnya. Sudut turun UGV 52°, multirotor 60°, fixed-wing 65°, peta 90°. Lebar tampilan awal 64/120/260 m pada 16:9. Pertahankan rentang sisi terpendek pada semua rasio, termasuk potret. Gunakan target halus dengan waktu respons sekitar 150 ms. Kamera melihat ke depan dan sedikit melebar sesuai kelajuan. Peralihan kendaraan 600 ms ease-in-out tanpa layar hitam. Reduced Motion menghilangkan perpindahan interpolasi, guncangan dan parallax.
 
-Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL `RoomEnvironment`, tekstur prosedural ruang-dunia pada tanah/bangunan/dedaunan, bayangan lunak (`PCFSoftShadowMap`), dan bayangan kontak lembut di bawah UGV maupun nadir UAV. Gunakan satu arah matahari untuk semua objek. Turunkan detail bayangan sebelum mengurangi keterbacaan kendaraan. Atmosfer berkabut tipis hanya untuk latar jauh. Hindari bloom di HUD. Sungai mengalir animasi ke hilir, laut berombak ke pantai, dan genangan air mengilap dengan riak organik sehingga tidak pernah tersamarkan sebagai jalan.
+Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL `RoomEnvironment`, tekstur prosedural ruang-dunia pada tanah/bangunan/dedaunan, bayangan lunak (`PCFShadowMap`), dan bayangan kontak lembut di bawah UGV maupun nadir UAV. Gunakan satu arah matahari untuk semua objek. Turunkan detail bayangan sebelum mengurangi keterbacaan kendaraan. Atmosfer berkabut tipis hanya untuk latar jauh. Hindari bloom di HUD. Sungai mengalir animasi ke hilir, laut berombak ke pantai, dan genangan air mengilap dengan riak organik sehingga tidak pernah tersamarkan sebagai jalan.
+
+**Waktu dan cuaca.** Tetes hujan menempati dunia dan jatuh sejajar. Arahnya mengikuti angin perlahan, sehingga zoom kamera dan embusan sesaat tidak membuat tirai hujan berayun. Sunset memakai cahaya jingga rendah dengan bayangan panjang, malam biru dengan batas cahaya minimum agar jalan terbaca tanpa lampu, sunrise dari ungu ke emas dengan kabut lembah. Lampu UGV, lampu navigasi dan sorot UAV, suar node, posko, lentera, dan jendela menyala menurut kegelapan. Tepi cahaya selalu memudar, tanpa cakram bertepi keras. Hujan menampilkan garis hujan, percikan, tanah basah, dan riak. Kilat berupa satu pudaran tanpa kedipan berulang, dan Reduced Motion meniadakannya. HUD menampilkan cuaca dan panah angin menurut arah layar, hanya bila misi memilikinya.
 
 | Objek | Identitas dari jauh | Gerak dan interaksi |
 |---|---|---|
@@ -46,13 +48,13 @@ Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL 
 | Sensor | Tiang pendek dengan badge N1/N2/N3 dan LED aktif | Satu pulsa pada paket valid pertama |
 | Posko | Tenda, tiang radio berkedip, dan pad dengan tanda yang tegas | Lingkar pendekatan hanya muncul saat relevan |
 
-Detail kehidupan ambient ringan (burung melayang di ketinggian dan dedaunan tertiup angin) aktif di seluruh peta saat Reduced Motion nonaktif.
+Detail kehidupan ambient ringan (burung, dedaunan tertiup angin, bayangan awan, asap dapur, bendera posko, dan kunang-kunang malam) aktif di seluruh peta saat Reduced Motion nonaktif.
 
 Bangunan yang menutup pemain memudar lokal sekitar 150 ms. Collider serta volume RF tetap identik. Beri penanda tepi layar bila target di luar layar, jangan tampilkan posisi sensor presisi sebelum ditemukan.
 
 ## 4. Spesifikasi layar
 
-Training berdampingan dengan Mission Select. First Signal menyediakan pilihan UAV dan tiga pengantar singkat. Saat layar pendek, tombol awal tetap didahulukan. Panel samping memakai scrim gradien penuh setinggi layar agar transisi ke dunia 3D mulus tanpa tepi keras; daftar panjang (Mission Select, Field Guide) digulir di dalam kontainer dengan gradien pudar bawah tanpa bilah gulir. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya. Pertahankan dunia 3D dan label sumber.
+Training berdampingan dengan Mission Select. First Signal menyediakan pilihan UAV, pilihan suasana, dan tiga pengantar singkat. Saat layar pendek, tombol awal tetap didahulukan. Panel samping memakai scrim gradien penuh setinggi layar agar transisi ke dunia 3D mulus tanpa tepi keras; daftar panjang (Mission Select, Field Guide) digulir di dalam kontainer dengan gradien pudar bawah tanpa bilah gulir. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya. Pertahankan dunia 3D dan label sumber.
 
 Tombol panah atau H meringkas rincian misi dan petunjuk sambil mempertahankan waktu serta progres ringkas (0/3 atau 0/7) dengan ruang yang seimbang. Pada layar sentuh lanskap lebar, dek kendaraan diposisikan ringkas di tengah bawah agar tidak menutupi joystick, dan ringkasan link berpindah ke bawah panel misi. Pada ponsel kecil, panel hidup mendapat ruang dari rincian misi. Briefing menaruh catatan misi dan Bonus ke popover `Notes & Bonus` agar `Required Objectives` tetap proporsional dengan panel lain. Scrim atas dan bawah Briefing memudar mulus ke peta. Telemetry selalu menampilkan status hop dan jalur pandang (LOS Clear atau Blocked · Trees/Building/Hill), empat metrik per tab kategori (Signal, Quality, Traffic, Packets/Reply), tab Graph pada layar ringkas, kartu penjelasan per metrik dengan warna N/A netral, area grafik stabil pada desktop, serta panduan satu baris yang selalu utuh. Saat panel terbuka, penanda overlay disembunyikan agar tidak membayang di belakang panel. Animasi panel, tab, dialog, dan lembar memakai transisi GPU-composited halus serta menghormati `prefers-reduced-motion` dan pengaturan `Reduced Motion`. Badge tepi minimap dirapikan agar tidak saling bertumpuk. Kendali tetap aktif.
 
@@ -60,7 +62,8 @@ Detail lingkungan memakai gaya low-poly yang sama. Alur air, pasir dan rumpun te
 
 | Layar | Hierarki dan aksi |
 |---|---|
-| Title | Desa M01 mengisi layar, dan UGV berkeliling jalannya dengan simulasi yang sama seperti permainan. Reduced Motion memakai bidikan diam. Lockup putih dan aksi berada di bayangan yang memudar ke lanskap, tanpa tepi keras. Potret menaruh adegan di atas aksi. Aksi utama menyebut misi yang dibuka: Start, Continue, atau Replay bila semua selesai. Tanpa kartu statistik, tanpa gulir pada teks 100%. |
+| Layar muat | Rantai sensor, UGV, UAV, dan posko di depan siluet bukit. Setiap tahap muat menyalakan satu hop, dan paket bergerak pada hop yang sedang berjalan. Kiat dan istilah dalam permainan berganti tiap 5 detik. Setelah siap, ketukan atau tombol apa pun melewati sisa animasi. Bila unduhan gagal, tersedia Reload. |
+| Title | Sektor acak mengisi layar, dan UGV menyusuri rutenya dengan simulasi yang sama seperti permainan. Suasana siang, sunset, malam, sunrise, hujan, dan badai masing-masing muncul sekali per putaran, berganti tiap 14 detik lewat silang pudar 1,5 detik. Pergantian hanya terjadi di Title. Reduced Motion memakai satu bidikan diam tanpa pergantian. Lockup putih dan aksi berada di bayangan yang memudar ke lanskap, tanpa tepi keras. Potret menaruh adegan di atas aksi. Aksi utama menyebut misi yang dibuka: Start, Continue, atau Replay bila semua selesai. Tanpa kartu statistik, tanpa gulir pada teks 100%. |
 | Mission Select | Peta sektor, status Locked/Available/Complete, nama Inggris, satu paragraf alasan penguncian atau konteks Indonesia. |
 | Briefing | Peta misi utuh mengisi layar: geser dengan tetikus, jari, atau tombol panah, perbesar dengan roda, cubitan, atau tombol. Garis lime utuh adalah jalan UGV, garis putih putus-putus adalah penerbangan ke posko. Di atas: judul dan syarat. Di bawah: langkah rute yang dapat diklik, Preview Route, Required Objectives, kondisi khusus, Bonus, pilihan UAV, Controls sesuai UAV, Deploy UGV. Label yang titiknya berada di balik teks disembunyikan. |
 | Gameplay | Dunia mengambil ruang utama. Kiri atas tujuan dan waktu, kanan atas minimap, kiri bawah kendaraan, tengah bawah tiga node, kanan bawah link. Badge SIMULATED selalu terlihat selama sesi. |
@@ -120,6 +123,7 @@ Tujuan emosional M01 ialah bergerak dari ruang desa yang sunyi ke rasa lega saat
 |---|---|---|
 | Start | Dua impuls dekat, resonansi menyebar, ekor 2,5 detik | Satu kali setelah interaksi pengguna. Jangan menunda menu. |
 | UGV moving | Ban, kerikil, motor halus, perubahan beban saat menanjak | Crossfade idle dan drive. Hindari nada statis berulang. |
+| Rain, thunder, night | Lapisan hujan, guntur yang tertunda menurut jarak, jangkrik malam | Masuk Ambience, tidak menutupi isyarat radio. |
 | First valid sample | Ketuk kayu tunggal 120 ms | Sekali per node per run. Paket reguler diam. |
 | Take Off | Rotor bertumbuh dan ruang melebar 1,2 detik | Ikuti gerak aktual. Jangan ubah musik setiap ganti kamera. |
 | SiK received | Resonansi logam pendek 260 ms | Pertama per node di UAV. Berbeda jelas dari konfirmasi posko. |

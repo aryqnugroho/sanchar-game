@@ -1,7 +1,8 @@
 import { profiles } from '../../content/missions'
 import { Run } from '../../src/core/run'
-import type { UavType } from '../../src/core/types'
+import type { NodeId, UavType } from '../../src/core/types'
 import type { Mission, Point } from '../../src/world/level'
+import { route } from '../../src/world/route'
 import { complete, driveTo, fetchReports, hasOnUav, land, launch, returnToBase, steerUav, switchVehicle, until } from './driver'
 
 type Stop = [id: number, at: Point]
@@ -80,6 +81,36 @@ export function solve(mission: Mission, uav: UavType, runId = 'bot'): Run {
       fetchReports(run, [1, 2, 3], 60)
       returnToBase(run, 60, () => complete(run))
       break
+    case 'M06': case 'M07': case 'M08': case 'M09': case 'M10': {
+      // Titik berhenti dipilih dari sekitar sensor, di posisi pertama yang terjangkau.
+      const order: Record<string, NodeId[]> = { M06: [2, 3, 1], M07: [3, 2, 1], M08: [2, 3, 1], M09: [1, 2, 3], M10: [3, 1, 2] }
+      const near = (id: NodeId): Stop => {
+        const n = mission.level.nodes.find((n) => n.id === id)!
+        for (let k = 0; k < 8; k++) {
+          const p = { x: n.x + Math.sin((k * Math.PI) / 4) * 7, z: n.z + Math.cos((k * Math.PI) / 4) * 7 }
+          try { route(mission.level, mission.level.spawn, p); return [id, p] } catch { /* coba sisi lain */ }
+        }
+        throw new Error(`N${id} tidak terjangkau`)
+      }
+      const altitude = uav === 'fixedwing' ? 65 : 55
+      const stops = order[mission.id]!.map(near)
+      if (mission.id === 'M10') {
+        collect(run, [stops.shift()!])
+        launch(run)
+        fetchReports(run, [3], altitude)
+        returnToBase(run, altitude, () => run.snapshot().nodes[2]!.done)
+        switchVehicle(run)
+        collect(run, stops)
+        switchVehicle(run)
+        if (uav === 'fixedwing') loiter()
+      } else {
+        collect(run, stops)
+        launch(run)
+      }
+      fetchReports(run, [1, 2, 3], altitude)
+      returnToBase(run, altitude, () => complete(run))
+      break
+    }
     default: throw new Error(`Belum ada solusi bot untuk ${mission.id}`)
   }
   return run

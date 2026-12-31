@@ -136,6 +136,16 @@ export class Synth {
     this.run(at, at + 0.9, this.noise(f), body)
   }
 
+  /** Guntur: gemuruh rendah panjang, dengan retakan di awal bila dekat. near 0…1. */
+  thunder(to: AudioNode, at: number, peak: number, near: number): void {
+    const f = this.filter('lowpass', 150 + near * 260, 0.5, this.envelope(to, at, peak, 0.05 + (1 - near) * 0.3, 3))
+    f.frequency.setValueAtTime(150 + near * 260, at)
+    f.frequency.exponentialRampToValueAtTime(70, at + 2.6)
+    const roll = this.noise(this.filter('lowpass', 95, 0.8, this.envelope(to, at + 0.5, peak * 0.8, 0.5, 2.6)))
+    this.run(at, at + 5, this.noise(f), roll)
+    if (near > 0.45) this.run(at, at + 0.5, this.noise(this.filter('bandpass', 1500, 0.6, this.envelope(to, at, peak * 0.35 * near, 0.004, 0.22))))
+  }
+
   /** Hentakan suspensi singkat saat roda UGV melewati lubang retakan gempa. */
   bump(to: AudioNode, at: number, peak: number): void {
     const g = this.envelope(to, at, peak, 0.003, 0.14)

@@ -72,6 +72,8 @@ Pilih **Training → Start Training** untuk menjelajahi pesisir seluas 1 km² de
 
 Buka peta dan Link Telemetry untuk memantau status LOS/penghalang, berpindah tab kategori metrik (`Signal`, `Quality`, `Traffic`, `Packets`/`Reply`, serta `Graph` di layar kecil), dan mengetuk metrik untuk melihat artinya. Coba rute di balik klinik dan bandingkan RSSI saat UAV naik. **Pause → Field Guide → Flight Log** mencatat tujuh langkah yang dapat dikerjakan dalam urutan bebas. Progres latihan berlaku selama sesi dan tidak membuka sektor kampanye.
 
+Pilih juga suasananya: **Day**, **Sunset**, **Night**, **Sunrise**, **Rain**, atau **Storm**. Dua yang terakhir mengubah kendali dan sinyal, bukan hanya tampilan.
+
 Untuk memainkan kampanye, pilih **Start** atau **Mission Select**.
 
 1. **Pilih misi** dan pelajari petanya. Garis hijau adalah saran jalan UGV, garis putih putus-putus adalah penerbangan UAV ke posko. Tekan **Preview Route** untuk melihat alurnya, lalu **Deploy UGV**.
@@ -103,7 +105,7 @@ Peta dan telemetri terbuka di atas permainan yang tetap berjalan, jadi Anda bisa
 
 **Di layar briefing:** seret untuk menggeser peta, gulir atau cubit untuk memperbesar, dan klik titik rute untuk mendekat. Tombol panah juga menggeser peta.
 
-**Tips:** muatan Boost pulih lebih cepat saat UGV drift. Jalan tanah lebih cepat daripada rumput, dan genangan memperlambat.
+**Tips:** muatan Boost pulih lebih cepat saat UGV drift. Jalan tanah lebih cepat daripada rumput, dan genangan memperlambat. Tahan Boost saat menanjak. Saat hujan, rem lebih awal dan dekati sensor, karena jalan licin dan sinyal melemah. Redaman hujan di gim sengaja dibuat jauh lebih besar daripada kenyataan.
 
 ## Misi
 
@@ -114,6 +116,11 @@ Peta dan telemetri terbuka di atas permainan yang tetap berjalan, jadi Anda bisa
 | M03 Across the Divide | 5 menit | Multirotor | Jembatan putus dan jaringan posko mati, sehingga laporan harus diantar |
 | M04 Beyond the Horizon | 7 menit | Fixed-wing | Peta 2 × 2 km, satu laporan diterima saat Loiter |
 | M05 Critical Window | 6 menit | Pilih salah satu | Laporan VICTIM harus tiba dalam 90 detik |
+| M06 Golden Ridge | 5 menit | Multirotor | Sunset. Sensor di puncak bukit, dicapai lewat jalan berkelok |
+| M07 Blackout | 5 menit | Multirotor | Malam. Desa padam dan jaringan posko mati pada detik 100–140 |
+| M08 Monsoon Road | 5,5 menit | Multirotor | Hujan. Pilih jalan tergenang atau memutar lewat bukit |
+| M09 Thunder Ridge | 6 menit | Pilih salah satu | Hujan petir, angin kencang, dan jaringan posko yang mati berkala |
+| M10 First Light | 6 menit | Pilih salah satu | Sunrise berkabut. Laporan VICTIM harus tiba dalam 110 detik |
 
 Misi berikutnya terbuka setelah misi sebelumnya selesai.
 
@@ -156,7 +163,7 @@ Paket ini bisa ditaruh di subfolder karena semua alamat asetnya relatif. Gunakan
 Dibangun dengan TypeScript, Vite, Three.js, dan Rapier. Simulasi berjalan pada 60 langkah per detik dan terpisah dari tampilan, sehingga misi yang sama selalu dapat diulang dengan hasil yang sama.
 
 ```text
-content/     misi, peta, dan profil sinyal
+content/     misi, peta, profil sinyal, dan cuaca
 src/core     jam, seed, dan urutan simulasi
 src/vehicles laju, belok, Boost, dan energi
 src/simulation  Wi-Fi, SiK, ACK, dan penyerahan ke posko

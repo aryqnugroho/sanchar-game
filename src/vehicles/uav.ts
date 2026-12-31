@@ -1,6 +1,8 @@
 import type { ControlInput, UavType } from '../core/types'
 import type { Airspace } from '../world/geometry'
 import type { Level, Point } from '../world/level'
+import { heightAt } from '../world/relief'
+import type { Wind } from '../world/weather'
 import { BOOST, stepBoost, type BoostState } from './boost'
 
 /** Parameter permainan GDD §4, bukan kemampuan UAV riset. */
@@ -50,7 +52,12 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const approach = (v: number, target: number, step: number) => (v < target ? Math.min(target, v + step) : Math.max(target, v - step))
 
-export interface UavWorld { level: Level, airspace: Airspace }
+export interface UavWorld { level: Level, airspace: Airspace, wind?: Wind }
+
+/** Jarak terendah multirotor ke lereng di depannya */
+const TERRAIN_CLEAR_M = 3
+/** Porsi angin yang tidak terlawan: rata-rata saat bergerak, embusan saat melayang, dan seluruhnya pada sayap tetap */
+const DRIFT = { moving: 0.35, hover: 0.16, wing: 0.6 }
 
 export function takeOff(s: UavState): void {
   s.phase = 'TAKEOFF'
@@ -93,13 +100,15 @@ export function beginLoiter(s: UavState, level: Level): void {
 export function stepUav(s: UavState, input: ControlInput, dt: number, world: UavWorld): boolean {
   if (!isAirborne(s)) return false
   if (s.energy <= 0) {
-    Object.assign(s, { phase: 'DOWN', vx: 0, vz: 0, vy: 0, groundSpeed: 0, y: 0, boosting: false })
+    Object.assign(s, { phase: 'DOWN', vx: 0, vz: 0, vy: 0, groundSpeed: 0, y: heightAt(world.level, s.x, s.z), boosting: false })
     return false
   }
   const boosting = stepBoost(s, s.type === 'multirotor' && s.phase === 'FLY' && input.boost === true && Math.hypot(input.x, input.y) > 0.3, BOOST.refillS, dt)
   const landed = s.type === 'multirotor' ? stepMultirotor(s, input, dt, world) : stepFixedWing(s, input, dt, world)
   const use = s.type === 'multirotor' ? { idle: 0.16, v: 0.004, u: 0.015 } : { idle: 0.08, v: 0.002, u: 0.01 }
   s.energy = Math.max(0, s.energy - (use.idle + use.v * s.groundSpeed + use.u * Math.max(0, s.vy) + (boosting ? BOOST.energyPerS : 0)) * dt)
+  // Melawan angin memakan daya tambahan.
+  if (world.wind) s.energy = Math.max(0, s.energy - 0.008 * Math.hypot(world.wind.mean.x + world.wind.gust.x, world.wind.mean.z + world.wind.gust.z) * dt)
   return landed
 }
 
@@ -108,7 +117,7 @@ function touchDown(s: UavState, pad: Point): true {
   return true
 }
 
-function stepMultirotor(s: UavState, input: ControlInput, dt: number, { level, airspace }: UavWorld): boolean {
+function stepMultirotor(s: UavState, input: ControlInput, dt: number, { level, airspace, wind }: UavWorld): boolean {
   const M = MULTIROTOR
   const pad = level.basecamp
   let wantX = 0
@@ -133,6 +142,14 @@ function stepMultirotor(s: UavState, input: ControlInput, dt: number, { level, a
     wantX = (input.x / push) * top
     wantZ = (-input.y / push) * top
     wantClimb = input.climb * M.climb
+    if (wind) {
+      // Pengendali menahan angin rata-rata saat melayang, sehingga hanya embusan yang menggeser.
+      const k = push > 1 || input.x !== 0 || input.y !== 0 ? DRIFT.moving : 0
+      wantX += wind.mean.x * k + wind.gust.x * (k || DRIFT.hover)
+      wantZ += wind.mean.z * k + wind.gust.z * (k || DRIFT.hover)
+    }
+    // Mengikuti lereng: naik sendiri bila terlalu dekat dengan tanah.
+    if (level.relief && s.y < heightAt(level, s.x, s.z) + M.minAlt) wantClimb = M.climb
   }
 
   const dvx = wantX - s.vx
@@ -150,6 +167,10 @@ function stepMultirotor(s: UavState, input: ControlInput, dt: number, { level, a
   const oldZ = s.z
   const tryMove = (x: number, z: number) => {
     const hit = airspace.topAt(x, z, M.radiusM)
+    if (level.relief && s.phase === 'FLY' && heightAt(level, x, z) + TERRAIN_CLEAR_M > s.y) {
+      s.blockedId = 'terrain'
+      return false
+    }
     if (hit.height + 1 <= s.y || s.phase === 'LANDING' || s.phase === 'TAKEOFF') return true
     s.blockedId = hit.id
     return false
@@ -163,7 +184,7 @@ function stepMultirotor(s: UavState, input: ControlInput, dt: number, { level, a
   s.groundSpeed = Math.hypot(s.x - oldX, s.z - oldZ) / dt
 
   s.vy = approach(s.vy, wantClimb, 22 * dt)
-  const floor = s.phase === 'FLY' ? Math.max(M.minAlt, airspace.topAt(s.x, s.z, M.radiusM).height + 1.5) : 0
+  const floor = s.phase === 'FLY' ? Math.max(heightAt(level, s.x, s.z) + M.minAlt, airspace.topAt(s.x, s.z, M.radiusM).height + 1.5) : 0
   const y = clamp(s.y + s.vy * dt, Math.min(floor, s.y), M.maxAlt)
   s.vy = (y - s.y) / dt
   s.y = y
@@ -178,7 +199,7 @@ function stepMultirotor(s: UavState, input: ControlInput, dt: number, { level, a
   return s.phase === 'LANDING' && s.y <= 0 ? touchDown(s, pad) : false
 }
 
-function stepFixedWing(s: UavState, input: ControlInput, dt: number, { level }: UavWorld): boolean {
+function stepFixedWing(s: UavState, input: ControlInput, dt: number, { level, wind }: UavWorld): boolean {
   const F = FIXEDWING
   const pad = level.basecamp
   const dir = { x: Math.sin(pad.heading), z: -Math.cos(pad.heading) }
@@ -276,6 +297,11 @@ function stepFixedWing(s: UavState, input: ControlInput, dt: number, { level }: 
   s.vz = -Math.cos(s.heading) * s.groundSpeed
   s.x += s.vx * dt
   s.z += s.vz * dt
+  // Lepas landas dan pendekatan otomatis sudah mengoreksi angin sendiri.
+  if (wind && (s.phase === 'FLY' || s.phase === 'LOITER')) {
+    s.x += (wind.mean.x + wind.gust.x) * DRIFT.wing * dt
+    s.z += (wind.mean.z + wind.gust.z) * DRIFT.wing * dt
+  }
   s.vy = approach(s.vy, climb, 14 * dt)
   const low = s.phase === 'FLY' || s.phase === 'LOITER' ? Math.min(F.minAlt, s.y) : 0
   const y = clamp(s.y + s.vy * dt, low, F.maxAlt)

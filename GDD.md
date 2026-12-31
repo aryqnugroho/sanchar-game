@@ -1,7 +1,7 @@
 # SANCHAR — Game Design Document
 
 **Every Signal Matters.**  
-Versi 1.2 · 31 Desember 2026 · Pendamping [PRD.md](PRD.md)
+Versi 1.3 · 31 Desember 2026 · Pendamping [PRD.md](PRD.md)
 
 Aturan bahasa berlaku untuk semua layar sesuai bagian 9.
 
@@ -50,8 +50,26 @@ Wilayah fiktif Indonesia pascagempa terdiri dari desa, permukiman padat, sungai,
 | M03 · Across the Divide | 500 × 500 m, multirotor | Tiga node dalam 300 detik. Salah satu laporan harus melalui penyerahan lokal | Jembatan putus. Sensor seberang tetap terjangkau dari tepian. Jalur wireless posko mati selama misi. |
 | M04 · Beyond the Horizon | 2 × 2 km, fixed-wing | Tiga node dalam 420 detik, satu laporan diterima UAV selama loiter | Satu klaster darat dalam 250 m dari titik awal UGV, posko di seberang bukit. Lencana bila semua data terantar langsung. |
 | M05 · Critical Window | 1 × 1 km, pilihan kedua jenis UAV | VICTIM tiba sebelum atau tepat detik 90, seluruh laporan tiba paling lambat detik 360 | Satu klaster dekat UGV. Pilih antara kecepatan jelajah dan presisi. Lencana bila VICTIM tiba dalam 45 detik. |
+| M06 · Golden Ridge | 500 × 500 m, multirotor, Sunset | Tiga node dalam 300 detik | N2 di puncak bukit lewat jalan berkelok. Bukit memutus radio N1 dan N3. Lencana bila N2 tiba dalam 90 detik. |
+| M07 · Blackout | 500 × 500 m, multirotor, Night | Tiga node dalam 300 detik | Posko padam pada detik 100–140. Lencana bila N1 tiba dalam 60 detik sejak dibuat. |
+| M08 · Monsoon Road | 500 × 500 m, multirotor, Rain | Tiga node dalam 330 detik | Jalan pendek tergenang atau jalan bukit yang memutar. Lencana bila N2 tiba dalam 90 detik. |
+| M09 · Thunder Ridge | 1 × 1 km, pilihan kedua jenis UAV, Storm | Tiga node dalam 360 detik | Angin, petir, dan posko padam 25 detik pada detik 60, 150, dan 240. Lencana bila semua data terantar langsung. |
+| M10 · First Light | 1 × 1 km, pilihan kedua jenis UAV, Sunrise | VICTIM paling lambat detik 110, seluruh laporan paling lambat detik 360 | Dua bukit dan lembah berkabut. Lencana bila semua data terantar langsung. |
 
 Lencana tidak memengaruhi skor dan tidak mengunci progres. M02 memberi tahu jadwal inspeksi pada briefing. M03 harus menyebut pemadaman sejak awal. Untuk M04, tempatkan lintasan loiter di area pembaruan yang aktif. Pada M05, uji tenggat dengan kedua jenis UAV. Jangan mengharuskan UGV menyeberangi seluruh peta berskala kilometer.
+
+### Bukit, waktu, dan cuaca
+
+Bukit adalah gundukan analitik berpuncak datar. Jalan dibatasi pada kemiringan 0,32, dan lereng di atas 0,55 membuat UGV merosot. Tanjakan g mengalikan laju puncak dengan 1 − 1,5g, atau 1 − 0,9g saat Boost, dan menambah energi 0,08 per meter naik. Turunan mempercepat. Bangunan, sensor, antena, dan batas bawah terbang mengikuti tinggi tanah.
+
+Waktu hanya memengaruhi cahaya. Sunset menggelap dan Sunrise menerang selama misi. Hujan dan badai mengubah permainan:
+
+| Sasaran | Pengaruh pada hujan penuh |
+|---|---|
+| UGV | Cengkeraman −50%, rem −45%, laju di luar jalan −14%. Laju puncak di jalan tetap |
+| UAV | Terdorong angin dan embusan, lebih cepat searah angin, energi bertambah. Fixed-wing mengoreksi orbit Loiter. Lepas landas dan pendekatan otomatis terlindung |
+| Radio | Redaman per meter, vegetasi basah, dan noise naik sesaat saat petir. Lihat §5.1 |
+| Hop 3 | Jangkauan posko −30% |
 
 ### M01 — spesifikasi peta blok
 
@@ -76,7 +94,7 @@ Jalur barat mengikuti (45,202), (62,155), (54,130), (62,85), (108,88), (150,101)
 
 ### Tutorial kontekstual
 
-**Training · First Signal** memakai peta pesisir 1 km² dengan jalan melingkar di sekitar klinik, sekolah, bukit barat dan teluk selatan. Pilih Multirotor atau Fixed-wing sebelum bermain, atau ganti langsung selama sesi melalui tombol deck HUD maupun menu Pause (UAV baru mulai aman di pad tanpa mengubah posisi UGV, cache laporan, jejak peta, atau Flight Log). Eksplorasi bebas tanpa tenggat, pengurasan energi, skor, atau kuis. Sesi berlanjut setelah semua laporan sampai. Pemain dapat mengulang atau keluar melalui Pause. Aturan radio, jarak, hambatan dan penerimaan server sama dengan kampanye.
+**Training · First Signal** memakai peta pesisir 1 km² dengan jalan melingkar di sekitar klinik, sekolah, bukit barat dan teluk selatan. Pilih Multirotor atau Fixed-wing sebelum bermain, atau ganti langsung selama sesi melalui tombol deck HUD maupun menu Pause (UAV baru mulai aman di pad tanpa mengubah posisi UGV, cache laporan, jejak peta, atau Flight Log). Eksplorasi bebas tanpa tenggat, pengurasan energi, skor, atau kuis. Sesi berlanjut setelah semua laporan sampai. Pemain dapat mengulang atau keluar melalui Pause. Aturan radio, jarak, hambatan dan penerimaan server sama dengan kampanye. Pemilih suasana menyediakan Day, Sunset, Night, Sunrise, Rain, dan Storm, dengan pengaruh yang sama seperti di kampanye.
 
 Flight Log di Pause → Field Guide menandai tujuh langkah dalam urutan bebas. Buka Map, buka Link Telemetry, ambil satu laporan, terbang minimal 60 m dari pad, naik 10 m dari ketinggian awal, terima laporan di UAV dan teruskan ke posko. Indikator 7/7 tidak menghentikan kendaraan. Tekan H atau ketuk panah di panel misi untuk menyembunyikan petunjuk.
 
@@ -165,6 +183,8 @@ Setiap hop memiliki konfigurasi terpisah. Nilai di bawah adalah **SYNTHETIC** un
 3. RSSI = P0 − 10 n log10(d / 1 m) − jumlah redaman + X. SNR = RSSI − noise. Peluang sukses p = 1 / (1 + exp(−(SNR − SNR50) / k)).
 4. Saat transmisi, ambil U seragam dalam [0,1). Jika U < p, jadwalkan kedatangan setelah waktu transit. Jika gagal, catat DROP. Untuk fixture korupsi, ubah satu byte setelah CRC dibuat dan tolak di penerima. Jangan menghitung kegagalan yang sama dua kali.
 5. Bedakan peluang model dengan PDR hasil pengamatan. Profil ini menyederhanakan multipath, difraksi, interferensi, Fresnel dan airtime. Jangan menyebutnya simulator elektromagnetik penuh.
+
+**Cuaca.** Dengan kelebatan hujan r (0–1), tambahkan redaman r × 0,09 dB/m pada Wi-Fi atau r × 0,04 dB/m pada SiK, dan r × 3 dB atau r × 2 dB per kelompok vegetasi. Petir menaikkan noise sesaat hingga 16 dB pada Wi-Fi dan 24 dB pada SiK. Nilai ini sengaja dibuat jauh lebih besar daripada kenyataan. Lihat [RF_MODEL.md](RF_MODEL.md).
 
 **Uji numerik.** Wi-Fi pada 10 m tanpa penghalang dan X = 0 menghasilkan −63 dBm dan SNR 32 dB. Satu volume beton menghasilkan −79 dBm dan 16 dB. SiK pada 100 m tanpa penghalang menghasilkan −78 dBm. Jika seluruh peta M01 memiliki SiK kuat, manfaatkan titik buta lokal atau skenario gangguan terjadwal. Jangan memalsukan angka RSSI. Putus dan pulih SiK wajib dapat diuji juga lewat fixture.
 

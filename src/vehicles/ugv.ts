@@ -1,5 +1,6 @@
 import type { ControlInput } from '../core/types'
 import type { GroundMover } from '../world/physics'
+import { MAX_CLIMB } from '../world/relief'
 import { BOOST, stepBoost, type BoostState } from './boost'
 
 /** Parameter permainan GDD §4, bukan spesifikasi UGV riset. Energi juga bukan endurance perangkat. */
@@ -25,6 +26,9 @@ export const UGV = {
   antennaM: 1,
   energyIdle: 0.025,
   energyPerSpeed: 0.018,
+  /** Laju yang hilang per satuan tanjakan, dan tambahan energi per meter naik */
+  climbLoss: 1.5,
+  energyPerRise: 0.08,
 } as const
 
 export interface UgvState extends BoostState {
@@ -44,7 +48,15 @@ export interface UgvState extends BoostState {
 }
 
 /** Medan di bawah UGV. drag mengalikan kelajuan puncak. */
-export interface Ground { onRoad: boolean, drag: number }
+export interface Ground {
+  onRoad: boolean
+  drag: number
+  /** Pengali cengkeraman dan rem, 1 saat kering */
+  grip?: number
+  brake?: number
+  /** Kenaikan tanah per meter ke timur dan ke selatan */
+  slope?: { x: number, z: number }
+}
 
 export const createUgvState = (at: { x: number, z: number, heading: number }): UgvState =>
   ({ x: at.x, z: at.z, heading: at.heading, speed: 0, slip: 0, yawRate: 0, groundSpeed: 0, energy: 100, boost: 1, boosting: false })
@@ -81,13 +93,24 @@ export function stepUgv(s: UgvState, control: ControlInput, dt: number, ground: 
   const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
   ;[s.speed, s.slip] = [s.speed * cos + s.slip * sin, s.slip * cos - s.speed * sin]
   const handbrake = braking && powered && steer !== 0 && Math.abs(s.speed) > 4
-  s.slip *= Math.exp(-(handbrake ? UGV.grip.handbrake : ground.onRoad ? UGV.grip.road : UGV.grip.ground) * dt)
+  s.slip *= Math.exp(-(handbrake ? UGV.grip.handbrake : ground.onRoad ? UGV.grip.road : UGV.grip.ground) * (ground.grip ?? 1) * dt)
 
   const top = throttle > 0 ? (boosting ? UGV.maxBoost : UGV.maxForward) : UGV.maxReverse
-  const target = braking ? 0 : throttle * top * ground.drag
+  let target = braking ? 0 : throttle * top * ground.drag
+  const { slope } = ground
+  // Tanjakan searah badan. Rem tetap menahan kendaraan di lereng.
+  const grade = slope ? slope.x * Math.sin(s.heading) - slope.z * Math.cos(s.heading) : 0
+  if (slope && !braking) {
+    const climb = grade * Math.sign(target)
+    if (climb > MAX_CLIMB) target = -Math.sign(target) * 3
+    else if (target !== 0) target *= climb > 0 ? 1 - (boosting ? 0.6 : 1) * UGV.climbLoss * climb : 1 - 0.5 * Math.max(-0.4, climb)
+    else if (Math.abs(grade) > 0.12) target = -grade * 9
+    if (!ground.onRoad) s.slip -= 5 * (slope.x * Math.cos(s.heading) + slope.z * Math.sin(s.heading)) * dt
+  }
+  const stopping = UGV.brake * (ground.brake ?? 1)
   const rate = handbrake ? UGV.handbrake
-    : braking || s.speed * target < 0 ? UGV.brake
-    : Math.abs(target) < Math.abs(s.speed) ? (throttle === 0 ? UGV.coast : UGV.brake * 0.6)
+    : braking || s.speed * target < 0 ? stopping
+    : Math.abs(target) < Math.abs(s.speed) ? (throttle === 0 ? UGV.coast : stopping * 0.6)
     // Tarikan penuh saat pelan, lalu melandai menjelang kelajuan puncak.
     : (boosting ? UGV.boostAccel : UGV.accel) * (1.25 - 0.8 * Math.min(1, Math.abs(s.speed) / Math.max(1, Math.abs(target))))
   s.speed = approach(s.speed, target, rate * dt)
@@ -118,5 +141,6 @@ export function stepUgv(s: UgvState, control: ControlInput, dt: number, ground: 
     }
   }
   if (powered) s.energy = Math.max(0, s.energy - (UGV.energyIdle + UGV.energyPerSpeed * s.groundSpeed + (boosting ? BOOST.energyPerS : 0)) * dt)
+  if (powered && slope) s.energy = Math.max(0, s.energy - UGV.energyPerRise * Math.max(0, grade * s.speed) * dt)
   return hitId
 }

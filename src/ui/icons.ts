@@ -21,6 +21,8 @@ export const icons = {
   frame: icon('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   play: icon('<path d="M7 5v14l12-7z"/>'),
   arrow: icon('<path d="M12 19V6M6.5 11 12 5.5l5.5 5.5"/>'),
+  rain: icon('<path d="M7 15a4 4 0 0 1 .4-8 5 5 0 0 1 9.5 1.2A3.5 3.5 0 0 1 17 15"/><path d="m9 17-1 3M13 16l-1 4M17 18l-.7 2"/>'),
+  storm: icon('<path d="M7 14a4 4 0 0 1 .4-8 5 5 0 0 1 9.5 1.2A3.5 3.5 0 0 1 17 14"/><path d="m13 11-3 5h4l-2.5 5"/>'),
   lock: icon('<rect x="5.5" y="11" width="13" height="9" rx="1.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>'),
   check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   cross: icon('<path d="M6 6l12 12M18 6 6 18"/>'),

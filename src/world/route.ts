@@ -1,9 +1,12 @@
 import type { NodeId } from '../core/types'
 import { distanceToPolyline, type Level, type Mission, type Point } from './level'
+import { heightAt } from './relief'
 
 const CELL = 2
 /** Jari-jari UGV ditambah ruang kemudi */
 const CLEAR_M = 1.7
+/** Tanjakan yang disarankan tidak melebihi ini, sedikit di bawah batas UGV */
+const EASY_CLIMB = 0.34
 
 interface Found { points: Point[], reached: boolean }
 
@@ -28,6 +31,7 @@ function search(level: Level, from: Point, to: Point, reachM: number, preferRoad
       }
     }
   }
+  const ground = level.relief ? Float64Array.from({ length: w * h }, (_, c) => { const p = at(c); return heightAt(level, p.x, p.z) }) : null
   const road = new Uint8Array(w * h)
   if (preferRoads) for (const r of level.roads) for (let i = 1; i < r.points.length; i++) {
     const pair = [r.points[i - 1]!, r.points[i]!]
@@ -63,7 +67,13 @@ function search(level: Level, from: Point, to: Point, reachM: number, preferRoad
         if ((!dx && !dz) || i < 0 || j < 0 || i >= w || j >= h) continue
         const n = j * w + i
         if (blocked[n] || blocked[c + dx] || blocked[c + dz * w]) continue
-        const next = b + (dx && dz ? 14 : 10) * (preferRoads && !road[n] ? 2 : 1)
+        let step = (dx && dz ? 14 : 10) * (preferRoads && !road[n] ? 2 : 1)
+        if (ground) {
+          const grade = Math.abs(ground[n]! - ground[c]!) / (CELL * Math.hypot(dx, dz))
+          if (grade > EASY_CLIMB) continue
+          step = Math.round(step * (1 + 2.5 * grade))
+        }
+        const next = b + step
         if (next < cost[n]!) { cost[n] = next; parent[n] = c; (buckets[next] ??= []).push(n) }
       }
     }

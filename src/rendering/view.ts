@@ -1,4 +1,4 @@
-import { BoxGeometry, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, NeutralToneMapping, OrthographicCamera, PCFSoftShadowMap, PlaneGeometry, PMREMGenerator, Scene, Vector3, WebGLRenderer } from 'three'
+import { BoxGeometry, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, NeutralToneMapping, OrthographicCamera, PCFShadowMap, PlaneGeometry, PMREMGenerator, Quaternion, Scene, Vector3, WebGLRenderer } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { Poses, Run, Snapshot } from '../core/run'
 import type { SimEvent, UavType } from '../core/types'
@@ -6,14 +6,19 @@ import { BASE } from '../simulation/protocol/base'
 import { segmentHitsBox } from '../world/geometry'
 import { sampleTerrainBump } from '../world/fissures'
 import type { Level, Point, Structure } from '../world/level'
+import { heightAt, slopeAt } from '../world/relief'
+import type { Conditions } from '../world/weather'
 import type { Graphics } from '../storage/save'
 import { tokens as t } from '../ui/theme'
 import { MULTIROTOR } from '../vehicles/uav'
 import { UGV } from '../vehicles/ugv'
 import { VIEW_YAW, screenToWorld } from './axes'
-import { AmbientLife, CoverageLayer, DOWNWASH_MAX_AGL, Dust, GroundRing, ImpactBurst, LinkBeam, PaddySpray, Pulse, RotorDownwash, SkidMarks, SpeedRibbon, WaterSplash, type ImpactMaterial, type LinkQuality } from './effects'
+import { atmosphereAt, type Atmosphere } from './atmosphere'
+import { AmbientLife, CoverageLayer, DOWNWASH_MAX_AGL, Dust, GroundRing, ImpactBurst, LinkBeam, PaddySpray, Pulse, RotorDownwash, SkidMarks, SpeedRibbon, WaterSplash, setGround, type ImpactMaterial, type LinkQuality } from './effects'
+import { Lamps } from './lights'
 import { getContactShadowTexture } from './materials'
 import { createUavModel, createUgv, spinRotors, type UavModel } from './vehicles'
+import { WeatherFx } from './weather-fx'
 import { createWorld, type WorldModel } from './world'
 
 const RAD = Math.PI / 180
@@ -55,12 +60,18 @@ export interface Frame {
   overlay: Overlay
 }
 
+const UP = new Vector3(0, 1, 0)
+/** Porsi durasi misi saat perjalanan waktu, misalnya senja, selesai */
+const DAY_SHARE = 0.5
+/** Waktu tetap pada Training, ketika suasana dipilih pemain */
+const FREE_PROGRESS = { Day: 0, Sunset: 0.45, Night: 0, Sunrise: 0.5 } as const
+
 const mix = (a: number, b: number, k: number) => a + (b - a) * k
 
 function impactMaterial(s: Structure | undefined): ImpactMaterial {
   if (!s) return 'metal'
   if (s.kind === 'trunk' || s.kind === 'grove') return 'wood'
-  if (s.kind === 'mast' || s.kind === 'sensor' || s.kind === 'tent') return 'metal'
+  if (s.kind === 'mast' || s.kind === 'sensor' || s.kind === 'lamp' || s.kind === 'tent') return 'metal'
   return 'concrete'
 }
 
@@ -71,12 +82,20 @@ export class GameView {
   private camera = new OrthographicCamera(-1, 1, 1, -1, 1, 1400)
   private sun = new DirectionalLight('#FFE4B8', 2.45)
   private fog = new Fog('#8B9D6D', 520, 980)
+  private sky = new HemisphereLight('#C6DFEE', '#9E8968', 1.28)
+  private air: Atmosphere = atmosphereAt(undefined, 0)
+  private conditions: Conditions | undefined
+  /** Lama perjalanan waktu misi. null berarti waktunya tetap. */
+  private dayMs: number | null = null
+  private lamps = new Lamps(this.scene)
+  private fx = new WeatherFx(this.scene)
   private level: Level | null = null
   private world: WorldModel | null = null
   private ugv = createUgv()
   private uav: UavModel | null = null
   private uavType: UavType = 'multirotor'
   private elapsedS = 0
+  private flash = 0
 
   private focus = new Vector3()
   private shot: { pitch: number, extent: number } = { ...SHOTS.menu }
@@ -131,7 +150,7 @@ export class GameView {
 
   constructor(private canvas: HTMLCanvasElement, private reducedMotion: () => boolean) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-    this.renderer.shadowMap.type = PCFSoftShadowMap
+    this.renderer.shadowMap.type = PCFShadowMap
     this.renderer.toneMapping = NeutralToneMapping
     this.renderer.toneMappingExposure = 1.02
     this.renderer.setClearColor('#7F9263')
@@ -146,25 +165,56 @@ export class GameView {
     }
     this.uavShadow.renderOrder = 1
     this.uavShadow.visible = false
-    this.scene.add(new HemisphereLight('#C6DFEE', '#9E8968', 1.28), this.sun, this.sun.target, this.ugv.group, this.plumb, this.uavShadow)
+    this.scene.add(this.sky, this.sun, this.sun.target, this.ugv.group, this.plumb, this.uavShadow)
     this.sun.shadow.bias = -0.00045
     this.sun.shadow.normalBias = 0.038
     this.setQuality('High')
   }
 
   /** strip menggambar landasan bila misi mengizinkan fixed-wing. */
-  load(level: Level, uav: UavType, strip: boolean): void {
+  load(level: Level, uav: UavType, strip: boolean, conditions?: Conditions, deadlineMs = Infinity): void {
+    this.conditions = conditions
+    this.dayMs = Number.isFinite(deadlineMs) ? deadlineMs * DAY_SHARE : null
     if (this.level !== level) {
       if (this.world) {
         this.scene.remove(this.world.group)
         this.world.dispose()
       }
       this.level = level
+      setGround(level.relief ? (x, z) => heightAt(level, x, z) : null)
       this.world = createWorld(level, QUALITY[this.quality].detail, strip)
       this.scene.add(this.world.group)
     }
     this.setUav(uav)
+    this.fx.load(level, QUALITY[this.quality].detail)
+    this.lightLamps()
+    this.setAir(0)
     this.cut()
+    // Shader efek yang masih tersembunyi ikut disiapkan, agar sinyal pertama tidak menahan bingkai.
+    this.renderer.compile(this.scene, this.camera)
+  }
+
+  /** Selesai saat semua shader adegan siap, sehingga gambar pertama tidak menahan halaman. */
+  async ready(): Promise<void> { await this.renderer.compileAsync(this.scene, this.camera) }
+
+  /** Lampu hanya ikut dalam adegan bila misi memang gelap atau berhujan. */
+  private lightLamps(): void {
+    if (this.level) this.lamps.load(this.level, this.conditions !== undefined && [0, 1].some((k) => atmosphereAt(this.conditions, k).lamps > 0), this.quality)
+  }
+
+  private setAir(timeMs: number, flash = 0): void {
+    const c = this.conditions
+    const progress = this.dayMs === null ? FREE_PROGRESS[c?.time ?? 'Day'] : timeMs / this.dayMs
+    const air = this.air = atmosphereAt(c, progress)
+    this.sun.color.copy(air.sun)
+    this.sun.intensity = air.sunPower
+    this.sky.color.copy(air.sky)
+    this.sky.groundColor.copy(air.earth)
+    this.sky.intensity = air.skyPower + flash * 2.1
+    this.fog.color.copy(air.air)
+    this.renderer.setClearColor(air.air)
+    this.renderer.toneMappingExposure = air.exposure
+    this.scene.environmentIntensity = air.env
   }
 
   /** Mengganti model UAV di tempat tanpa memuat ulang dunia atau menghapus jejak UGV. */
@@ -187,6 +237,7 @@ export class GameView {
     this.sun.shadow.radius = shadowRadius
     this.sun.shadow.map?.dispose()
     this.sun.shadow.map = null
+    this.lightLamps()
     this.scene.traverse((o) => { if (o instanceof Mesh && !Array.isArray(o.material)) o.material.needsUpdate = true })
     this.resize()
   }
@@ -232,10 +283,12 @@ export class GameView {
     if (e.kind === 'RX' || e.kind === 'HEARTBEAT' || e.kind === 'SERVER_INGEST') hop?.send(true)
     if (e.kind === 'DROP') hop?.send(false)
     const node = this.level?.nodes.find((n) => `N${n.id}` === e.txId)
-    if (e.kind === 'RX' && e.reason === 'FIRST' && node) this.pulse.fire(new Vector3(node.x, 0.2, node.z), t.ink, 10)
+    if (e.kind === 'RX' && e.reason === 'FIRST' && node) this.pulse.fire(new Vector3(node.x, this.groundAt(node) + 0.3, node.z), t.ink, 10)
     if (e.kind === 'SERVER_INGEST' && this.level) this.pulse.fire(new Vector3(this.level.basecamp.x, 0.2, this.level.basecamp.z), t.signal, 16)
     if (e.kind === 'COLLISION' && e.txId !== 'UAV' && e.reason) this.motion.pendingHitId = e.reason
   }
+
+  private groundAt(p: Point): number { return this.level ? heightAt(this.level, p.x, p.z) : 0 }
 
   private get unitsPerPx(): number { return this.shot.extent / Math.min(this.size.w, this.size.h) }
 
@@ -259,8 +312,13 @@ export class GameView {
     }
     const sub = s.ugv.submerge
     const sinkDrop = sub > 0 ? -(sub ** 1.45) * 1.75 : 0
-    this.ugv.group.position.set(ground.x, sinkDrop, ground.z)
-    this.ugv.group.rotation.y = -ground.heading
+    const gy = heightAt(level, ground.x, ground.z)
+    this.ugv.group.position.set(ground.x, gy + 0.14 * Math.min(1, gy) + sinkDrop, ground.z)
+    this.ugv.group.quaternion.setFromAxisAngle(UP, -ground.heading)
+    if (gy > 0) {
+      const slope = slopeAt(level, ground.x, ground.z)
+      this.ugv.group.quaternion.premultiply(new Quaternion().setFromUnitVectors(UP, new Vector3(-slope.x, 1, -slope.z).normalize()))
+    }
     this.ugv.contactShadow.material.opacity = 0.56 * Math.max(0, 1 - sub * 1.35)
     this.lean(s, dtMs, level)
     uav.group.position.set(air.x, air.y + 0.1, air.z)
@@ -270,6 +328,9 @@ export class GameView {
     const calm = this.reducedMotion()
     this.elapsedS += (dtMs || 0) / 1000
     world.update(this.elapsedS, calm)
+    this.setAir(s.timeMs, this.flash)
+    const pxPerM = this.renderer.getPixelRatio() / this.unitsPerPx
+    world.setAir(this.air, this.conditions?.rain ?? 0, pxPerM)
 
     // Bayangan kontak tepat di bawah UAV untuk memperjelas posisi horizontal dan ketinggian di atas tanah/air.
     const uavGround = this.surfaceUnder(level, air.x, air.z)
@@ -281,23 +342,24 @@ export class GameView {
     this.uavShadow.scale.set(shadowScale, shadowScale, 1)
     this.uavShadow.material.opacity = Math.max(0.08, 0.64 * Math.exp(-uavAgl / 34))
 
-    this.aim(f, ground, air)
+    this.aim(f, ground, air, gy)
     const { unitsPerPx: px } = this
     const uavActive = s.active === 'uav'
     const playing = f.menuFocus === null
 
-    this.fade(world, uavActive ? { ...air, y: air.y + 0.5 } : { ...ground, y: 0.8 }, dtMs, playing)
+    this.fade(world, uavActive ? { ...air, y: air.y + 0.5 } : { ...ground, y: gy + 0.8 }, dtMs, playing)
     // Halaman judul menampilkan hubungan radio dari simulasi yang sedang berjalan di belakangnya.
     this.links(f, ground, air, playing || f.menuFocus?.shot === 'title', px)
 
     // Penanda kendaraan aktif: cincin di tanah. Bayangan tegak lurus UAV memperjelas posisi mendatar.
-    if (playing && !uavActive) this.ring.ugv.show(ground.x, 0.3, ground.z, 2.5, Math.max(0.16, 2 * px))
+    if (playing && !uavActive) this.ring.ugv.show(ground.x, gy > 0 ? 0.35 : 0.3, ground.z, 2.5, Math.max(0.16, 2 * px))
     else this.ring.ugv.hide()
     if (playing && s.uav.airborne) this.ring.uav.show(air.x, 0.16, air.z, Math.max(1.6, 7 * px), Math.max(0.2, 2 * px))
     else this.ring.uav.hide()
     this.plumb.visible = playing && s.uav.airborne
-    this.plumb.position.set(air.x, air.y / 2, air.z)
-    this.plumb.scale.set(Math.max(0.08, 1.2 * px), Math.max(0.01, air.y), Math.max(0.08, 1.2 * px))
+    const under = heightAt(level, air.x, air.z)
+    this.plumb.position.set(air.x, (air.y + under) / 2, air.z)
+    this.plumb.scale.set(Math.max(0.08, 1.2 * px), Math.max(0.01, air.y - under), Math.max(0.08, 1.2 * px))
     if (playing && uavActive && s.base.reason !== 'OUTAGE') this.ring.relay.show(level.basecamp.x, 0.15, level.basecamp.z, BASE.enterM, Math.max(0.3, 2 * px))
     else this.ring.relay.hide()
     const { orbit } = s.uav
@@ -320,7 +382,7 @@ export class GameView {
       dtMs,
     )
     this.skids.update(ground.x, ground.z, ground.heading, !s.ugv.inWater && !s.ugv.inPaddy && !s.ugv.sinking && s.ugv.groundSpeed > 3 && sliding > 1.6)
-    this.ribbon.ugv.update(new Vector3(ground.x, 0.5, ground.z), !calm && s.ugv.boosting && !s.ugv.sinking, dtMs)
+    this.ribbon.ugv.update(new Vector3(ground.x, gy + 0.5, ground.z), !calm && s.ugv.boosting && !s.ugv.sinking, dtMs)
     this.ribbon.uav.update(new Vector3(air.x, air.y + 0.8, air.z), !calm && (s.uav.boosting || s.uav.type === 'fixedwing' && s.uav.airborne && s.uav.groundSpeed > 38), dtMs)
     // Jejak udara halus di ujung sayap fixed-wing saat melaju kencang atau menikung tajam.
     const showTips = !calm && s.uav.type === 'fixedwing' && s.uav.airborne && (s.uav.groundSpeed > 26 || Math.abs(air.bank) > 0.28)
@@ -331,7 +393,17 @@ export class GameView {
     const wingFlat = Math.cos(air.bank) * wingSpan
     this.ribbon.wingL.update(new Vector3(air.x - rightX * wingFlat, air.y + 1.65 + bankDrop, air.z - rightZ * wingFlat), showTips, dtMs)
     this.ribbon.wingR.update(new Vector3(air.x + rightX * wingFlat, air.y + 1.65 - bankDrop, air.z + rightZ * wingFlat), showTips, dtMs)
-    this.ambient.update(this.focus.x, this.focus.z, dtMs, calm)
+    this.ambient.update(this.focus.x, this.focus.z, dtMs, calm, this.air.lamps < 0.6 && !this.conditions?.rain)
+    this.lamps.update({
+      power: this.air.lamps, timeS: this.elapsedS, calm, pxPerM,
+      ugv: { ...ground, y: gy, on: sub < 0.6 },
+      uav: { x: air.x, y: air.y, z: air.z, heading: air.heading, surfaceY: uavGround.surfaceY, span: s.uav.type === 'fixedwing' ? 5.6 : 2, on: s.uav.phase !== 'DOWN', active: s.active === 'uav' },
+    })
+    this.flash = this.fx.update({
+      focus: this.focus, groundY: heightAt(level, this.focus.x, this.focus.z), spanM: Math.max(this.size.w, this.size.h) * px, pxPerM,
+      width: this.canvas.width, height: this.canvas.height, ratio: this.renderer.getPixelRatio(),
+      timeS: this.elapsedS, dtMs, calm, weather: s.weather, timeMs: s.timeMs, lamps: this.air.lamps, mist: this.air.mist,
+    })
     this.pulse.update(dtMs)
     this.renderer.render(this.scene, this.camera)
   }
@@ -350,12 +422,12 @@ export class GameView {
   private surfaceUnder(level: Level, x: number, z: number): { surfaceY: number, overWater: boolean, overPaddy: boolean } {
     let overWater = level.water.some((w) => x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1)
     let overPaddy = !overWater && level.paddies.some((p) => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1)
-    let surfaceY = 0
+    let surfaceY = heightAt(level, x, z)
     for (const s of level.structures) {
       if (x < s.x0 || x > s.x1 || z < s.z0 || z > s.z1) continue
       if (s.kind === 'river') { overWater = true; overPaddy = false }
-      else if (s.kind !== 'grove' && s.kind !== 'trunk' && s.kind !== 'mast' && s.kind !== 'sensor') {
-        surfaceY = Math.max(surfaceY, s.height)
+      else if (s.kind !== 'grove' && s.kind !== 'trunk' && s.kind !== 'mast' && s.kind !== 'sensor' && s.kind !== 'lamp' && s.kind !== 'pole') {
+        surfaceY = Math.max(surfaceY, (s.base ?? 0) + s.height)
         overWater = false
         overPaddy = false
       }
@@ -546,11 +618,11 @@ export class GameView {
     body.position.set(0, Math.abs(Math.sin(motion.bobM * 1.6)) * 0.06 * rough + motion.bumpY, motion.recoilZ)
   }
 
-  private aim(f: Frame, ground: { x: number, z: number, heading: number }, air: { x: number, y: number, z: number }): void {
+  private aim(f: Frame, ground: { x: number, z: number, heading: number }, air: { x: number, y: number, z: number }, gy: number): void {
     const { snapshot: s, dtMs, menuFocus } = f
     const subject = menuFocus ? menuFocus.shot : s.active === 'ugv' ? 'ugv' : s.uav.type
     const target: { pitch: number, extent: number } = { ...SHOTS[subject] }
-    const wanted = menuFocus ? new Vector3(menuFocus.x, 0, menuFocus.z) : s.active === 'ugv' ? new Vector3(ground.x, 0.5, ground.z) : new Vector3(air.x, air.y, air.z)
+    const wanted = menuFocus ? new Vector3(menuFocus.x, menuFocus.shot === 'plan' ? 0 : this.groundAt(menuFocus), menuFocus.z) : s.active === 'ugv' ? new Vector3(ground.x, gy + 0.5, ground.z) : new Vector3(air.x, air.y, air.z)
     // Fixed-wing melihat sekitar satu detik ke depan.
     // Bila panel menyempitkan bidang bebas, jarak pandang ke depan ikut dipendekkan agar kendaraan tidak tergeser ke balik HUD.
     const { left, right, top, bottom } = this.insets
@@ -611,7 +683,7 @@ export class GameView {
     this.placeSun(Math.max(w, h) * u)
   }
 
-  /** Cahaya dari kiri atas layar. Digeser per langkah kasar agar tepi bayangan tidak bergetar. */
+  /** Matahari atau bulan sesuai waktu misi. Digeser per langkah kasar agar tepi bayangan tidak bergetar. */
   private placeSun(longSide: number): void {
     const span = Math.ceil((longSide * 0.64) / 8) * 8
     const cam = this.sun.shadow.camera
@@ -622,8 +694,10 @@ export class GameView {
     const step = ((span * 2) / 2048) * 8
     const x = Math.round(this.focus.x / step) * step
     const z = Math.round(this.focus.z / step) * step
-    this.sun.target.position.set(x, 0, z)
-    this.sun.position.set(x - 150, 210, z - 105)
+    const y = Math.round(this.groundAt(this.focus) / step) * step
+    const { from } = this.air
+    this.sun.target.position.set(x, y, z)
+    this.sun.position.set(x + from.x, y + from.y, z + from.z)
   }
 
   /** Bangunan yang menutup kendaraan memudar. Collider dan volume RF tidak berubah. */
@@ -647,12 +721,12 @@ export class GameView {
   private links({ snapshot: s, dtMs, overlay }: Frame, ground: Point, air: { x: number, y: number, z: number }, playing: boolean, px: number): void {
     const level = this.level!
     const thick = Math.max(0.1, (overlay === 'Network' ? 3 : 1.8) * px)
-    const ugvTop = new Vector3(ground.x, 1.9, ground.z)
+    const ugvTop = new Vector3(ground.x, this.groundAt(ground) + 1.9, ground.z)
     const uavAt = new Vector3(air.x, air.y + 0.9, air.z)
     const show = (q: LinkQuality): LinkQuality => (playing && overlay !== 'Coverage' ? q : 'OFF')
     s.nodes.forEach((n, i) => {
       const at = level.nodes.find((x) => x.id === n.id)!
-      this.beams.wifi[i]!.update(new Vector3(at.x, 1.5, at.z), ugvTop, show(n.link === 'DISCONNECTED' ? 'OFF' : n.usable ? 'OK' : 'WEAK'), thick, dtMs)
+      this.beams.wifi[i]!.update(new Vector3(at.x, this.groundAt(at) + 1.5, at.z), ugvTop, show(n.link === 'DISCONNECTED' ? 'OFF' : n.usable ? 'OK' : 'WEAK'), thick, dtMs)
     })
     this.beams.sik.update(ugvTop, uavAt, show(s.sik.state === 'CONNECTED' ? 'OK' : s.sik.state === 'DEGRADED' ? 'WEAK' : 'OFF'), thick, dtMs)
     const { basecamp } = level
@@ -681,8 +755,9 @@ export class GameView {
     return { x: v.x, z: -v.y }
   }
 
-  project(p: Point, height = 0): ScreenPoint {
-    const v = new Vector3(p.x, height, p.z).project(this.camera)
+  /** height dihitung dari tanah di titik itu, kecuali absolute true untuk ketinggian terbang. */
+  project(p: Point, height = 0, absolute = false): ScreenPoint {
+    const v = new Vector3(p.x, height + (absolute ? 0 : this.groundAt(p)), p.z).project(this.camera)
     return { x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h }
   }
 

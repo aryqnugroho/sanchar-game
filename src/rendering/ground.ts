@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { createRng } from '../core/rng'
 import { getLevelTerrainHazards } from '../world/fissures'
+import { heightAt } from '../world/relief'
 import { distanceToPolyline, type Area, type Level, type Point } from '../world/level'
 import { tokens as t } from '../ui/theme'
 import { Mesher } from './mesher'
@@ -73,11 +74,19 @@ export function smoothPath(points: Point[]): Point[] {
   return out
 }
 
+/** Lapisan tipis di atas tanah direnggangkan di lereng agar tidak berebut kedalaman. */
+const drape = (level: Level, x: number, y: number, z: number): number => {
+  const h = heightAt(level, x, z)
+  return h > 0 ? h + y * (1 + 2.4 * Math.min(1, h)) : y
+}
+
 class Faces {
+  constructor(private level: Level) {}
   private positions: number[] = []
   private colors: number[] = []
 
   tri(c: Color, k: number, ...p: number[]): void {
+    if (this.level.relief) for (let i = 0; i < 9; i += 3) p[i + 1] = drape(this.level, p[i]!, p[i + 1]!, p[i + 2]!)
     this.positions.push(...p)
     for (let i = 0; i < 3; i++) this.colors.push(c.r * k, c.g * k, c.b * k)
   }
@@ -98,8 +107,15 @@ class Faces {
     for (let i = 1; i < path.length; i++) {
       const [a0, a1, b0, b1] = [edge(i - 1, -1), edge(i - 1, 1), edge(i, -1), edge(i, 1)]
       const k = 1 + (hash(i, Math.round(a0.x), 3) - 0.5) * vary * 2
-      this.tri(c, k, a0.x, y, a0.z, a1.x, y, a1.z, b0.x, y, b0.z)
-      this.tri(c, k * 1.01, b0.x, y, b0.z, a1.x, y, a1.z, b1.x, y, b1.z)
+      // Di lereng pita dibelah melintang supaya mengikuti lengkung tanah.
+      const lanes = this.level.relief && heightAt(this.level, path[i]!.x, path[i]!.z) > 0 ? Math.ceil(width / 1.6) : 1
+      const at = (p: Point, q: Point, t: number): Point => ({ x: p.x + (q.x - p.x) * t, z: p.z + (q.z - p.z) * t })
+      for (let lane = 0; lane < lanes; lane++) {
+        const [t0, t1] = [lane / lanes, (lane + 1) / lanes]
+        const [p0, p1, q0, q1] = [at(a0, a1, t0), at(a0, a1, t1), at(b0, b1, t0), at(b0, b1, t1)]
+        this.tri(c, k, p0.x, y, p0.z, p1.x, y, p1.z, q0.x, y, q0.z)
+        this.tri(c, k * 1.01, q0.x, y, q0.z, p1.x, y, p1.z, q1.x, y, q1.z)
+      }
     }
   }
 
@@ -114,7 +130,7 @@ class Faces {
 
 /** Padang low-poly. Warna tiap bidang mengikuti derau dan kedekatan dengan jalan. */
 function meadow(level: Level): BufferGeometry {
-  const f = new Faces()
+  const f = new Faces(level)
   const n = level.size
   const cell = n <= 250 ? 3.6 : n <= 500 ? 5 : n <= 1000 ? 8 : 13
   const from = -Math.ceil(OUTSIDE_M / cell)
@@ -123,6 +139,16 @@ function meadow(level: Level): BufferGeometry {
   const dry = new Color('#CDBF92')
   const far = new Color('#7F9267')
   const shade = new Color()
+  const grassy = new Color('#CBD08F')
+  const soil = new Color('#A08A5E')
+  /** Membelah bidang di atas bukit. Tepinya setinggi 0, jadi sambungan dengan bidang besar tetap rapat. */
+  const refine = (p: Point, q: Point, r: Point, depth: number, draw: (p: Point, q: Point, r: Point) => void): void => {
+    if (depth === 0) return draw(p, q, r)
+    const mid = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 })
+    const [a, b, c] = [mid(p, q), mid(q, r), mid(r, p)]
+    refine(p, a, c, depth - 1, draw); refine(a, q, b, depth - 1, draw); refine(c, b, r, depth - 1, draw); refine(a, b, c, depth - 1, draw)
+  }
+  const hilly = (a: Point) => level.relief?.some((m) => ((a.x - m.x) / (m.rx + cell * 1.5)) ** 2 + ((a.z - m.z) / (m.rz + cell * 1.5)) ** 2 < 1) ?? false
   const vertex = (i: number, j: number): Point => ({ x: (i + (hash(i, j, 1) - 0.5) * 0.7) * cell, z: (j + (hash(i, j, 2) - 0.5) * 0.7) * cell })
   for (let i = from; i < to; i++) for (let j = from; j < to; j++) {
     const [a, b, c, d] = [vertex(i, j), vertex(i + 1, j), vertex(i, j + 1), vertex(i + 1, j + 1)]
@@ -140,16 +166,22 @@ function meadow(level: Level): BufferGeometry {
         for (const road of level.roads) near = Math.min(near, distanceToPolyline({ x, z }, road.points) - road.width / 2)
         if (near < 6) shade.lerp(dry, 0.55 * (1 - Math.max(0, near) / 6))
       }
+      const h = heightAt(level, x, z)
+      if (h > 0) {
+        const steep = Math.max(...[p, q, r].map((v) => heightAt(level, v.x, v.z))) - Math.min(...[p, q, r].map((v) => heightAt(level, v.x, v.z)))
+        shade.lerp(grassy, Math.min(0.42, h / 60)).lerp(soil, Math.min(0.5, (steep / (cell / 4)) * 0.55))
+      }
       f.tri(shade, 1 + (hash(Math.round(x * 7), Math.round(z * 7), 4) - 0.5) * 0.09 * (out > 0 ? Math.max(0, 1 - out / 160) : 1), p.x, 0, p.z, q.x, 0, q.z, r.x, 0, r.z)
     }
-    paint(a, c, b)
-    paint(b, c, d)
+    const depth = hilly(a) ? (cell > 6 ? 2 : 1) : 0
+    refine(a, c, b, depth, paint)
+    refine(b, c, d, depth, paint)
   }
   return f.build()
 }
 
 function roads(level: Level): BufferGeometry {
-  const f = new Faces()
+  const f = new Faces(level)
   const paths = level.roads.map((r) => ({ path: smoothPath(r.points), width: r.width }))
   for (const { path, width } of paths) f.ribbon(path, 0, width + 2, 0.03, '#C0B083', 2.2)
   for (const { path, width } of paths) f.ribbon(path, 0, width - 0.4, 0.05, t.road, 0.9)
@@ -317,7 +349,12 @@ function details(level: Level, strip: boolean): BufferGeometry {
   const gap = n <= 500 ? 5 : 10
   for (let i = 0; i <= n; i += gap) for (const [x, z] of [[i, 0], [i, n], [0, i], [n, i]] as const) m.box('#8A6B4E', x, 0, z, 0.22, 1, 0.22)
   for (const e of [0, n]) for (const y of [0.45, 0.8]) m.box('#A98A65', n / 2, y, e, n, 0.09, 0.07).box('#A98A65', e, y, n / 2, 0.07, 0.09, n)
-  return m.build()
+  const built = m.build()
+  if (level.relief) {
+    const p = built.getAttribute('position')
+    for (let i = 0; i < p.count; i++) p.setY(i, drape(level, p.getX(i), p.getY(i), p.getZ(i)))
+  }
+  return built
 }
 
 export const createGround = (level: Level, strip: boolean): BufferGeometry[] => [meadow(level), roads(level), details(level, strip)]

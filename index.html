@@ -6,10 +6,87 @@
   <meta name="theme-color" content="#0D0E0D">
   <title>SANCHAR • Every Signal Matters.</title>
   <link rel="icon" type="image/png" href="data:image/png;base64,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">
+  <style>
+    /* Layar muat. Gayanya di sini agar tampil sebelum kode permainan terunduh. Warna mengikuti src/ui/theme.ts. */
+    html { background: #0D0E0D; }
+    #boot { position: fixed; inset: 0; z-index: 9; overflow: hidden; display: flex; flex-direction: column; color: #F6F5F0; font: 400 16px/1.45 'Inter Variable', system-ui, sans-serif; background: linear-gradient(#0D0E0D 10%, #18221F 46%, #41402C 70%, #8A6A3A 86%); transition: opacity .7s ease; }
+    #boot[data-leaving] { opacity: 0; pointer-events: none; }
+    #boot .ridges { position: absolute; left: 0; bottom: 100px; width: 100%; height: 42%; }
+    #boot .logo { position: relative; flex: none; width: min(420px, 78vw); aspect-ratio: 1448 / 420; margin: max(5vh, 20px) auto 0; overflow: hidden; }
+    #boot .logo img { position: absolute; width: 100%; top: -78.6%; left: 0; }
+    #boot .hops { position: relative; container-type: inline-size; width: min(92vw, 720px, 108vh); aspect-ratio: 560 / 200; margin: auto auto -4px; }
+    #boot .hops svg { width: 100%; height: 100%; overflow: visible; display: block; }
+    #boot .link { stroke: #C6D0C8; stroke-width: 2; stroke-dasharray: 3 6; opacity: .45; transition: opacity .4s; }
+    #boot .lit { stroke: #C4F542; stroke-width: 2.5; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .6s ease-out; }
+    #boot .lamp { fill: #C6D0C8; transition: fill .4s; }
+    #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .l1,
+    #boot:is([data-stage='2'], [data-stage='3']) .l2, #boot[data-stage='3'] .l3 { stroke-dashoffset: 0; }
+    #boot .n0, #boot:is([data-stage='1'], [data-stage='2'], [data-stage='3']) .n1,
+    #boot:is([data-stage='2'], [data-stage='3']) .n2, #boot[data-stage='3'] .n3 { fill: #C4F542; }
+    #boot .packet, #boot .ping { position: absolute; left: 0; top: 0; border-radius: 50%; will-change: transform, opacity; }
+    #boot .packet { width: 12px; height: 12px; margin: -6px; background: #C4F542; box-shadow: 0 0 0 4px rgb(196 245 66 / .28); animation: hop0 1.15s cubic-bezier(.45, 0, .4, 1) infinite; }
+    #boot[data-stage='1'] .packet { animation-name: hop1; }
+    #boot[data-stage='2'] .packet { animation-name: hop2; }
+    #boot[data-stage='3'] .packet { display: none; }
+    #boot .ping { width: 64px; height: 64px; margin: -32px; border: 2px solid #C4F542; animation: ping0 1.15s ease-out infinite; }
+    #boot[data-stage='1'] .ping { animation-name: ping1; }
+    #boot[data-stage='2'] .ping { animation-name: ping2; }
+    #boot[data-stage='3'] .ping { animation: ping3 .9s ease-out 1 both; }
+    /* Titik antena pada bidang 560×200: sensor 56,92 · UGV 206,132 · UAV 352,40 · posko 500,84 */
+    @keyframes hop0 { 0% { transform: translate(10cqw, 16.4cqw); opacity: 0 } 15%, 85% { opacity: 1 } 100% { transform: translate(36.8cqw, 23.6cqw); opacity: 0 } }
+    @keyframes hop1 { 0% { transform: translate(36.8cqw, 23.6cqw); opacity: 0 } 15%, 85% { opacity: 1 } 100% { transform: translate(62.9cqw, 7.1cqw); opacity: 0 } }
+    @keyframes hop2 { 0% { transform: translate(62.9cqw, 7.1cqw); opacity: 0 } 15%, 85% { opacity: 1 } 100% { transform: translate(89.3cqw, 15cqw); opacity: 0 } }
+    @keyframes ping0 { from { transform: translate(10cqw, 16.4cqw) scale(.15); opacity: .9 } to { transform: translate(10cqw, 16.4cqw); opacity: 0 } }
+    @keyframes ping1 { from { transform: translate(36.8cqw, 23.6cqw) scale(.15); opacity: .9 } to { transform: translate(36.8cqw, 23.6cqw); opacity: 0 } }
+    @keyframes ping2 { from { transform: translate(62.9cqw, 7.1cqw) scale(.15); opacity: .9 } to { transform: translate(62.9cqw, 7.1cqw); opacity: 0 } }
+    @keyframes ping3 { from { transform: translate(89.3cqw, 15cqw) scale(.15); opacity: .9 } to { transform: translate(89.3cqw, 15cqw) scale(2); opacity: 0 } }
+    #boot .tip { position: relative; box-sizing: border-box; width: 100%; padding: 18px max(24px, calc(50vw - 360px)) calc(26px + env(safe-area-inset-bottom, 0px)); background: #0D0E0D; min-height: 158px; }
+    #boot .stage { font-size: 14px; font-weight: 600; color: #C4F542; margin: 0 0 10px; }
+    #boot .words { margin: 0; transition: opacity .3s ease; text-wrap: pretty; }
+    #boot .words[data-swap] { opacity: 0; }
+    #boot .words strong { display: block; font-size: 18px; font-weight: 650; margin-bottom: 2px; }
+    #boot button { font: 600 15px/1.2 inherit; min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 6px; background: #C4F542; color: #0D0E0D; cursor: pointer; }
+    @media (max-height: 480px) {
+      #boot .logo { width: 220px; margin-top: 10px; }
+      #boot .hops { width: min(62vw, 86vh); }
+      #boot .tip { min-height: 112px; padding-block: 10px 14px; }
+      #boot .stage { margin-bottom: 4px; }
+      #boot .words { font-size: 14px; } #boot .words strong { font-size: 15px; }
+    }
+    @media (prefers-reduced-motion: reduce) { #boot *, #boot { animation: none !important; transition: none !important; } #boot :is(.packet, .ping) { display: none; } }
+    :root[data-reduced-motion='true'] #boot :is(.packet, .ping) { display: none; }
+  </style>
 </head>
 <body>
   <canvas id="world" tabindex="-1" aria-label="SANCHAR"></canvas>
   <div id="ui"></div>
-  <script type="module" src="/src/main.ts"></script>
+  <div id="boot" data-stage="0">
+    <svg class="ridges" viewBox="0 0 1200 400" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="#2C3227" d="M0 150 L90 118 L170 146 L300 62 L390 112 L470 84 L600 158 L720 108 L830 138 L960 48 L1060 106 L1130 88 L1200 122 V400 H0Z"/>
+      <path fill="#1D2520" d="M0 218 L120 176 L250 222 L380 162 L520 226 L650 190 L790 236 L920 160 L1050 214 L1200 172 V400 H0Z"/>
+      <path fill="#0D0E0D" d="M0 292 L160 262 L330 290 L520 270 L700 294 L880 266 L1040 288 L1200 264 V400 H0Z"/>
+    </svg>
+    <div class="logo"><img src="./assets/brand/sanchar-lockup-white.png" alt="SANCHAR"></div>
+    <div class="hops" aria-hidden="true">
+      <svg viewBox="0 0 560 200" fill="none">
+        <path fill="#0D0E0D" d="M-1400 170 L-900 184 L-420 166 L-120 183 L30 180 L120 186 L300 187 L430 181 L600 182 L760 168 L1100 186 L1500 170 L2000 184 V260 H-1400Z"/>
+        <path class="link" d="M56 92 L206 132"/><path class="link" d="M206 132 L352 40"/><path class="link" d="M352 40 L500 84"/>
+        <path class="lit l1" pathLength="1" d="M56 92 L206 132"/><path class="lit l2" pathLength="1" d="M206 132 L352 40"/><path class="lit l3" pathLength="1" d="M352 40 L500 84"/>
+        <g fill="#F6F5F0">
+          <path d="M54 92h4v92h-4zM56 128l22 56h-5l-17-44-17 44h-5zM42 104h28v16H42z"/>
+          <path d="M180 156h52l8 14v8h-68v-8zM204 132h4v26h-4z"/><circle cx="184" cy="180" r="9"/><circle cx="228" cy="180" r="9"/>
+          <path d="M334 42h36l-6 14h-24zM300 34h104v4H300zM312 38h6v8h-6zM386 38h6v8h-6zM290 29h50v3h-50zM364 29h50v3h-50z"/>
+          <path d="M498 84h4v40h-4zM456 184l44-62 44 62h-32l-12-26-12 26z"/>
+        </g>
+        <circle class="lamp n0" cx="56" cy="92" r="6"/><circle class="lamp n1" cx="206" cy="132" r="6"/><circle class="lamp n2" cx="352" cy="40" r="6"/><circle class="lamp n3" cx="500" cy="84" r="6"/>
+      </svg>
+      <i class="ping"></i><i class="packet"></i>
+    </div>
+    <div class="tip">
+      <p class="stage" role="status" lang="en">Loading game</p>
+      <p class="words"></p>
+    </div>
+  </div>
+  <script type="module" src="/src/boot.ts"></script>
 </body>
 </html>

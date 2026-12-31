@@ -2,6 +2,7 @@ import type { Snapshot } from '../core/run'
 import { NODE_IDS, type NodeId } from '../core/types'
 import type { Overlay, ScreenPoint } from '../rendering/view'
 import type { Mission, Point } from '../world/level'
+import { VIEW_YAW } from '../rendering/axes'
 import { clock, quantity } from './format'
 import type { Hint } from './hints'
 import { icons } from './icons'
@@ -83,12 +84,22 @@ export function paintRail(rail: Element, stage: number, live: readonly [boolean,
 
 const text = (el: Element, value: string) => { if (el.textContent !== value) el.textContent = value }
 
+/** Hujan dan angin sekarang. Panah menunjuk arah tiup menurut layar, bukan menurut utara. */
+function weatherRow({ weather: w }: Snapshot): string {
+  if (!w) return ''
+  const speed = Math.hypot(w.wind.x, w.wind.z)
+  if (w.rain === 0 && speed < 0.5) return ''
+  const turn = Math.round((((Math.atan2(w.wind.x, -w.wind.z) - VIEW_YAW) * 180) / Math.PI) / 15) * 15
+  return `<li class="weather" title="Weather">${w.lightning ? icons.storm : icons.rain}${w.lightning ? 'Storm' : 'Rain'}<span class="wind" title="Wind"><b style="transform:rotate(${turn}deg)">${icons.arrow}</b>${Math.round(speed)} m/s</span></li>`
+}
+
 interface Marker { el: HTMLElement, tag: HTMLElement, icon: HTMLElement }
 
 /** HUD hanya membaca snapshot. Perintah dikirim lewat tombol yang diikat di main. */
 export class Hud {
   readonly controls
   private training = false
+  private extras = ''
   private mission: Mission | null = null
   private markers = new Map<string, Marker>()
   private stages = new Map<NodeId, string>()
@@ -151,6 +162,7 @@ export class Hud {
     $('mission-progress').hidden = training
     this.setUav(uav)
     this.setPanel(null)
+    $('extras').innerHTML = this.extras = ''
     $('markers').replaceChildren()
     this.markers.clear()
     $('hud').hidden = false
@@ -197,7 +209,8 @@ export class Hud {
       if (limit !== undefined) extras.push([`N${n.id} ${label.due}${n.done ? '' : ` ${clock(Math.max(0, limit - s.timeMs))}`}`, n.done])
     }
     const html = extras.filter(([, done]) => done !== null).map(([name, done]) => `<li data-done="${done}">${done ? icons.check : '<i></i>'}${name}</li>`).join('')
-    if ($('extras').innerHTML !== html) $('extras').innerHTML = html
+    const all = html + weatherRow(s)
+    if (this.extras !== all) $('extras').innerHTML = this.extras = all
 
     const hintEl = $('hint')
     hintEl.hidden = hint === null
@@ -261,12 +274,12 @@ export class Hud {
   }
 
   /** Penanda melekat pada objek, atau menempel di tepi area aman dengan panah bila di luar layar. */
-  updateMarkers(s: Snapshot, project: (p: Point, height: number) => ScreenPoint, safe: DOMRect): void {
+  updateMarkers(s: Snapshot, project: (p: Point, height: number, absolute?: boolean) => ScreenPoint, safe: DOMRect): void {
     if (safe.height <= 0 || safe.width <= 0) { $('markers').hidden = true; return }
     $('markers').hidden = false
     const m = this.mission!
     const me = s.active === 'ugv' ? s.ugv : s.uav
-    const wanted: { id: string, text: string, at: Point, height: number, edge: boolean }[] = []
+    const wanted: { id: string, text: string, at: Point, height: number, edge: boolean, absolute?: boolean }[] = []
     for (const n of s.nodes) {
       const node = m.level.nodes.find((x) => x.id === n.id)!
       if (n.done && s.active === 'uav') continue
@@ -279,13 +292,13 @@ export class Hud {
       if (next) next.edge = true
     }
     if (s.active === 'uav') wanted.push({ id: 'base', text: label.basecamp, at: m.level.basecamp, height: 0, edge: true }, { id: 'ugv', text: label.ugv, at: s.ugv, height: 3, edge: true })
-    else if (s.uav.airborne) wanted.push({ id: 'uav', text: UAV_NAME[s.uav.type], at: s.uav, height: s.uav.y + 3, edge: false })
+    else if (s.uav.airborne) wanted.push({ id: 'uav', text: UAV_NAME[s.uav.type], at: s.uav, height: s.uav.y + 3, edge: false, absolute: true })
 
     const seen = new Set<string>()
-    const car = project(me, s.active === 'ugv' ? 1 : s.uav.y)
+    const car = s.active === 'ugv' ? project(me, 1) : project(me, s.uav.y, true)
     const pinned: ScreenPoint[] = []
     for (const w of wanted) {
-      const p = project(w.at, w.height)
+      const p = project(w.at, w.height, w.absolute)
       if (w.id === 'base' && Math.hypot(w.at.x - me.x, w.at.z - me.z) < 14) continue // label tidak menutup UAV di atas pad
       const inside = p.x > safe.left && p.x < safe.right && p.y > safe.top && p.y < safe.bottom
       // Teks berada tepat di atas titik. Sisakan ruang untuk sayap dan bodi kendaraan.

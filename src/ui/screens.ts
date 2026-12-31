@@ -7,6 +7,8 @@ import { GRAPHICS, isUnlocked } from '../storage/save'
 import { scoreKey } from '../telemetry/export'
 import type { SeriesPoint } from '../telemetry/log'
 import type { Mission } from '../world/level'
+import { conditionsLabel } from '../world/weather'
+import { PRESETS, type Preset } from '../../content/weather-synthetic-v1'
 import { clock, quantity, zoneName } from './format'
 import { paintRail, railMarkup } from './hud'
 import { icons } from './icons'
@@ -65,7 +67,7 @@ export function selectScreen(missions: readonly Mission[], data: SaveData): Scre
           <span class="about">
             <strong lang="en">${m.title}</strong>
             <span class="intro">${open ? missionText[m.id]!.intro : `Selesaikan ${en(missions[missions.indexOf(m) - 1]!.title)} untuk membuka sektor ini.`}</span>
-            <span class="facts" lang="en">${status}${best ? ` <b>${label.best} ${best.total} ${best.rank}</b>` : ''}</span>
+            <span class="facts" lang="en">${status}${m.conditions ? ` · ${conditionsLabel(m.conditions)}` : ''}${best ? ` <b>${label.best} ${best.total} ${best.rank}</b>` : ''}</span>
           </span>
         </button>
       </li>`
@@ -105,7 +107,7 @@ export function briefingScreen(m: Mission, uav: UavType, touch: boolean): Screen
     html: `
       <header class="plan-top">
         <div class="plan-title">${heading(m.title, 'select')}<p class="story">${missionText[m.id]!.intro}</p></div>
-        <dl class="facts-grid" lang="en"><div><dt>${label.timeLimit}</dt><dd>${clock(m.deadlineMs)}</dd></div>${choice ? '' : `<div><dt>${label.uav}</dt><dd>${UAV_NAME[uav]}</dd></div>`}<div><dt>${label.area}</dt><dd>${m.level.size} × ${m.level.size} m</dd></div><div><dt>${label.rfProfile}</dt><dd>SYNTHETIC</dd></div></dl>
+        <dl class="facts-grid" lang="en"><div><dt>${label.timeLimit}</dt><dd>${clock(m.deadlineMs)}</dd></div>${choice ? '' : `<div><dt>${label.uav}</dt><dd>${UAV_NAME[uav]}</dd></div>`}${m.conditions ? `<div><dt>${label.conditions}</dt><dd>${conditionsLabel(m.conditions)}</dd></div>` : ''}<div><dt>${label.area}</dt><dd>${m.level.size} × ${m.level.size} m</dd></div><div><dt>${label.rfProfile}</dt><dd>SYNTHETIC</dd></div></dl>
       </header>
       <div class="plan-tools">
         <button data-action="zoom" data-arg="in" aria-label="${label.zoomIn}">${icons.plus}</button>
@@ -207,7 +209,9 @@ export function mapPanel(m: Mission, run: Run): Panel {
 
 type Tab = NodeId | 'sik' | 'base'
 
-function metrics(s: Snapshot, tab: Tab): [string, string][] {
+/** live true berarti empat metrik per halaman, sehingga Rain Loss menggantikan Duplicates saat berhujan. */
+function metrics(s: Snapshot, tab: Tab, live: boolean): [string, string][] {
+  const wet = s.weather !== null && s.weather.rain > 0
   const plr = (pdr: number | null) => quantity(pdr === null ? null : 100 - pdr, 1, '%')
   const pct = (v: number | null) => quantity(v, 1, '%')
   if (tab === 'sik') {
@@ -219,6 +223,7 @@ function metrics(s: Snapshot, tab: Tab): [string, string][] {
       ['Last Valid Frame', quantity(k.ageMs === null ? null : k.ageMs / 1000, 1, 's')], ['Throughput', quantity(k.throughputBps, 0, 'bit/s')],
       ['IAT', quantity(k.iatMs, 0, 'ms')], ['IAT Variation', quantity(k.iatVariationMs, 0, 'ms')], ['Reports / Heartbeats', `${k.reportsRx} / ${k.heartbeatsRx}`], ['CRC-32 Errors', String(k.crcErrors)],
       ['UAV Status Reply', k.ack], ['Unique / Expected', `${k.uniqueRx} / ${k.expected}`],
+      ...(wet ? [['Rain Loss', quantity(k.rainLossDb ?? null, 1, 'dB')], ['Noise Burst', quantity(k.receiving ? s.weather!.noiseDb : null, 1, 'dB')]] as [string, string][] : []),
     ]
   }
   if (tab === 'base') {
@@ -236,7 +241,7 @@ function metrics(s: Snapshot, tab: Tab): [string, string][] {
     ['PDR', pct(n.pdrPct)], ['PLR', plr(n.pdrPct)], ['EMA', quantity(n.emaDbm, 1, 'dBm')], ['Data', n.data],
     ['Report Age', quantity(n.ageMs === null ? null : n.ageMs / 1000, 1, 's')], ['Sequence', n.report ? String(n.report.seq) : label.unavailable],
     ['Throughput', quantity(n.throughputBps, 0, 'bit/s')], ['IAT', quantity(n.iatMs, 0, 'ms')], ['IAT Variation', quantity(n.iatVariationMs, 0, 'ms')],
-    ['Unique / Expected', `${n.uniqueRx} / ${n.expected}`], ['Duplicates', String(n.duplicates)], ['Zone', zoneName(s.zoneId)],
+    ['Unique / Expected', `${n.uniqueRx} / ${n.expected}`], ...(wet && live ? [] : [['Duplicates', String(n.duplicates)] as [string, string]]), ...(wet ? [['Rain Loss', quantity(n.rainLossDb ?? null, 1, 'dB')] as [string, string]] : []), ['Zone', zoneName(s.zoneId)],
   ]
 }
 
@@ -315,6 +320,8 @@ function explainMetric(name: string, tab: Tab): string {
     IAT: 'Selang waktu antara dua paket yang diterima berurutan, dalam milidetik.',
     'IAT Variation': 'Selisih mutlak dua IAT berurutan. Nilai besar menandakan jeda yang tidak merata.',
     'Unique / Expected': 'Jumlah paket berbeda yang tiba dibandingkan jumlah yang diharapkan.',
+    'Rain Loss': 'Redaman tambahan akibat hujan dan daun basah. Nilainya diperbesar untuk permainan dan bertambah menurut jarak.',
+    'Noise Burst': 'Kenaikan derau sesaat karena petir. SNR turun sebesar nilai ini, sedangkan RSSI tetap.',
     Duplicates: 'Paket yang sudah pernah diterima. Salinan ganda tidak menambah jumlah paket unik.',
     Zone: 'Gabungan sensor yang dapat digunakan UGV. Dua sensor sekaligus menandakan area tumpang tindih.',
     'Reports / Heartbeats': 'Jumlah laporan dan pesan berkala dari UGV. Heartbeat menandai koneksi tanpa data sensor.',
@@ -372,7 +379,7 @@ function telemetryBody(run: Run, live: boolean, hop?: Hop): { tabs: string, body
         fig.dataset.empty = String(!drawn)
         root.querySelector('#chart-note')!.textContent = drawn ? (live ? 'RSSI (dBm)' : desc.chartGap) : tab === 'base' ? desc.baseMetric : desc.noData
         const current = run.snapshot()
-        const rows = metrics(current, tab)
+        const rows = metrics(current, tab, live)
 
         if (live && losEl) {
           let losText = 'LOS Clear'
@@ -557,7 +564,7 @@ export function reportScreen({ run, mission, newBest, data, hasNext }: ReportInf
   }
 }
 
-export function trainingScreen(aircraft: UavType): Screen {
+export function trainingScreen(aircraft: UavType, weather: Preset = 'Day'): Screen {
   return {
     kind: 'side', title: 'Training',
     html: `${heading('First Signal', 'back')}
@@ -570,6 +577,7 @@ export function trainingScreen(aircraft: UavType): Screen {
       </ol>
       <div class="training-actions">
         <div class="choice small" role="group" aria-label="Aircraft">${(['multirotor', 'fixedwing'] as const).map(u => `<button data-action="aircraft" data-arg="${u}" aria-pressed="${aircraft === u}" lang="en">${icons[u]}${UAV_NAME[u]}</button>`).join('')}</div>
+        <div class="choice small sky" role="group" aria-label="${label.conditions}">${Object.keys(PRESETS).map((p) => `<button data-action="weather" data-arg="${p}" aria-pressed="${weather === p}" lang="en">${p}</button>`).join('')}</div>
         <nav class="menu">${button('practice', 'Start Training', 'primary')}${button('guide', 'Field Guide')}</nav>
       </div>
       <p class="fine">${label.source} · Progres ada di Field Guide.</p>`,
@@ -587,6 +595,8 @@ export function guideScreen(uav: UavType, touch: boolean, checklist?: string): S
     ['Field Test · Wi-Fi', 'Bawa UGV menuju N3 di klinik. Amati RSSI saat melewati pepohonan dan saat keluar dari balik dinding. Bandingkan pada jarak serupa. Makin jauh dari sensor, umumnya daya makin rendah. N/A berarti belum ada pengukuran, bukan daya nol.'],
     ['Field Test · SiK', 'Parkir UGV di barat klinik. Terbangkan multirotor ke timur klinik pada 12 m, lalu naik ke 60 m. Bandingkan RSSI dan SNR. Atap bisa menghalangi jalur rendah. Setelah jalur terbuka, naik lebih tinggi menambah jarak 3D. SiK menghubungkan UAV dengan UGV, bukan langsung dengan sensor.'],
     ['PDR / Latency / Jitter', 'PDR adalah persentase paket yang diterima dari yang dikirim. Jika 8 dari 10 tiba, PDR 80%. Latency mengukur waktu tempuh, jitter menunjukkan variasi waktu tunda. Perhatikan juga usia laporan sejak dibuat.'],
+    ['Hills · Climb / Line of Sight', 'Tanjakan mengurangi laju UGV dan menguras energi, sedangkan turunan mempercepatnya. Boost membantu mendaki. Tanah bukit menghalangi radio, jadi naikkan UAV sampai jalur pandang terbuka.'],
+    ['Weather · Rain / Wind / Lightning', 'Hujan membuat jalan licin dan meredam sinyal menurut jarak. Angin menggeser UAV, petir menaikkan derau sesaat. Pada 433 MHz dan 2,4 GHz redaman hujan sebenarnya sangat kecil. Di sini nilainya sengaja diperbesar agar pengaruhnya terasa.'],
     ['Boost / Recover / Loiter', 'Boost mempercepat kendaraan dan menguras energi. Gunakan Recover saat tersangkut. Pada misi Fixed-wing, Loiter membuat pesawat berputar sambil menjaga sambungan. Gunakan Approach di dekat posko untuk memulai pendekatan.'],
   ]
   return {

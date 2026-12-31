@@ -78,6 +78,10 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 #extras li { display: flex; align-items: center; gap: 8px; }
 #extras li > i { width: 14px; height: 14px; margin: 2px; border: 2px solid var(--muted); border-radius: 3px; }
 #extras svg { width: 18px; height: 18px; color: var(--signal); stroke-width: 3; }
+#extras .weather svg { color: var(--ink); stroke-width: 2; }
+#extras .wind { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-variant-numeric: tabular-nums; }
+#extras .wind b { display: inline-flex; }
+#extras .wind svg { width: 16px; height: 16px; stroke-width: 2.6; }
 
 #hint { left: 50%; top: calc(var(--edge) + var(--safe-t)); transform: translateX(-50%); max-width: min(420px, calc(100vw - 2 * (344px + 40px))); padding: 10px 16px; font-size: 15px; text-wrap: pretty; border-left: 4px solid var(--signal); }
 #hint[data-kind='alert'] { border-color: var(--loss); }
@@ -340,6 +344,8 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 .fill { flex: 1; min-height: 0; width: 100%; }
 
 /* ---------- Layar menu: bayangan gelap tembus pandang di atas dunia yang tetap terlihat ---------- */
+/* Bingkai terakhir adegan sebelumnya, memudar ke adegan baru */
+#still { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #plan { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #sheet { --line: rgb(246 245 240 / .2); --fill: rgb(246 245 240 / .11); position: fixed; z-index: 2; scroll-padding-bottom: 96px; color: var(--ink); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-color: rgb(246 245 240 / .3) transparent; }
 #sheet button.primary:focus-visible { outline-color: var(--ink); outline-offset: 3px; }
@@ -435,11 +441,13 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 .plan-title { max-width: 640px; }
 .story { margin-top: 4px; font-size: 15px; text-wrap: pretty; }
 .facts-grid { display: flex; gap: 28px; padding-top: 6px; }
-.facts-grid dt { font-size: 13px; color: var(--muted); }
+.facts-grid dt { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .facts-grid dd { font-size: 15px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Di antara teks atas dan bawah, sehingga alat peta tidak pernah menimpa keduanya. */
 .plan-tools { align-self: flex-end; margin: 0 calc(20px + var(--safe-r)); display: grid; gap: 6px; }
 #sheet .plan-tools button { width: 44px; padding: 0; display: grid; place-items: center; border-color: transparent; background: rgb(13 14 13 / .66); }
+/* Label di tepi peta terpotong di sini, sehingga lembar tidak bisa tergeser ke samping. */
+.plan-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .plan-labels span { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 4px; background: rgb(13 14 13 / .84); font-size: 13px; font-weight: 650; white-space: nowrap; }
 .plan-labels i { font-style: normal; color: var(--signal); }
 .plan-bottom { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr) 270px; align-items: end; gap: 20px 40px; padding: 28px calc(28px + var(--safe-r)) calc(22px + var(--safe-b)) calc(28px + var(--safe-l)); background: none; }
@@ -656,7 +664,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
   .cover .menu { margin-top: 4px; gap: 8px; }
   .plan-top { flex-direction: column; gap: 8px; padding: calc(12px + var(--safe-t)) 18px 30px; }
   .story { font-size: 14px; }
-  .facts-grid { gap: 8px 20px; justify-content: space-between; width: 100%; padding: 0; }
+  .facts-grid { flex-wrap: wrap; gap: 6px 20px; width: 100%; padding: 0; }
   .facts-grid dt { font-size: 12px; }
   .facts-grid dd { font-size: 13px; }
   .plan-bottom { grid-template-columns: 1fr; gap: 10px; padding: 24px 18px calc(16px + var(--safe-b)); background: none; }
@@ -742,6 +750,9 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
   #sheet[data-name='training'] { justify-content: flex-start; padding-top: calc(20px + var(--safe-t)); }
 }
 #sheet[data-name='training'] .lead { font-size: 16px; line-height: 1.5; }
+#sheet[data-name='training'] .choice.sky { grid-template-columns: repeat(6, 1fr); gap: 6px; }
+#sheet[data-name='training'] .choice.sky button { min-height: 44px; min-width: 0; padding: 0 2px; font-size: 13px; }
+@media (max-width: 420px) { #sheet[data-name='training'] .choice.sky { grid-template-columns: repeat(3, 1fr); } }
 .training-actions { display: grid; gap: 10px; margin-top: 2px; }
 #sheet[data-name='training'] .choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #sheet[data-name='training'] .choice button { min-height: 48px; padding: 0 12px; font-size: 14px; }

@@ -21,13 +21,13 @@ Tabel pertama memuat urutan dan bukti minimum, tabel Status memuat keadaan terki
 | C03 | C01, C02 | M04 dan M05, T15 dengan dua pilihan UAV |
 | C04 | A03 + dataset | Kalibrasi per hop, laporan evaluasi, T14. Bisa dimulai lebih awal |
 | C05 | C03, C04 | Ulangi T01–18 dengan profil rilis, cek perubahan kelayakan rute dan beban |
-| D00 | C05 | Evaluasi replay, multi-UAV, cuaca dan dashboard. Perlu pemilihan scope baru |
+| D00 | C05 | Evaluasi replay, multi-UAV dan dashboard. Perlu pemilihan scope baru |
 
 Setiap tiket harus memiliki kondisi awal, hasil teramati dan bukti pengujian. Gunakan nomor T di [PRD.md](PRD.md) dan RF di [RF_MODEL.md](RF_MODEL.md). Jangan menandai pengujian perangkat nyata lulus hanya berdasarkan browser emulasi. Jika T14 tertahan, label sintetis tetap tampil dan progres pengembangan lain tetap dapat dilanjutkan.
 
 ## Status
 
-Diperbarui 31 Desember 2026. Regresi terakhir mencakup 124/124 uji unit dan 39/39 uji browser (Chromium dengan emulasi layar dan sentuhan). Typecheck dan build lulus.
+Diperbarui 31 Desember 2026. Regresi terakhir mencakup 176/176 uji unit dan 49/49 uji browser (Chromium dengan emulasi layar dan sentuhan). T13 di browser satu kali tertahan di TAKEOFF pada regresi penuh, lalu lulus 8 dari 8 pengulangan. Sebabnya belum diketahui. Typecheck dan build lulus.
 
 | Tiket | Status | Bukti |
 |---|---|---|
@@ -37,7 +37,7 @@ Diperbarui 31 Desember 2026. Regresi terakhir mencakup 124/124 uji unit dan 39/3
 | B03 | DONE | T07, RF10, RF12 di tests/unit/links.test.ts dan missions.test.ts |
 | B04 | DONE | T10 di rules.test.ts, T11 dan T12 di storage.test.ts, alur lengkap di tests/e2e/play.spec.ts |
 | B05 | DONE | T08 dengan keyboard dan sentuhan potret, tata letak di 13 ukuran layar. Varian logo tanpa descriptor belum ada |
-| B06 | ACTIVE | Isyarat, jeda, senyap, dan puncak −1,86 dBFS teruji otomatis. Uji dengar manusia (T18) belum dilakukan |
+| B06 | ACTIVE | Isyarat, jeda, senyap, dan puncak −1,80 dBFS teruji otomatis. Uji dengar manusia (T18) belum dilakukan |
 | B07 | ACTIVE | Regresi otomatis lulus. Uji ponsel fisik, sesi lima menit, dan uji lima pemain belum dilakukan |
 | UX-3 | DONE | Training First Signal bebas eksplorasi 1 km² (tanpa tenggat/energi/kuis) dengan ganti Multirotor dan Fixed-wing di dalam sesi, Field Guide berbatas pudar, Link Telemetry tanpa scrollbar dengan tab kategori serta status LOS/penghalang, tombol lipat HUD berprogres ringkas, pemisahan badge tepi minimap, dan perbaikan safe-area penanda. Uji training, telemetry, shell, hints, scenery, dan audio. Uji manusia tetap di B06–B07. |
 | C01 | DONE | T13 di tests/unit/flight.test.ts |
@@ -46,10 +46,14 @@ Diperbarui 31 Desember 2026. Regresi terakhir mencakup 124/124 uji unit dan 39/3
 | C04 | BLOCKED | Alat dan evaluasi selesai, gerbang tidak lulus. Lihat [RF_MODEL.md](RF_MODEL.md). Butuh data lapangan baru, profil tetap SYNTHETIC |
 | C05 | BLOCKED | Regresi otomatis lulus dengan profil sintetis. Menunggu T14, T18, dan uji perangkat |
 | UX-2 | DONE | Umpan balik pemain 31 Desember 2026. Menu gelap transparan di atas dunia hidup, briefing sebagai peta misi interaktif dengan saran rute, peta dan telemetri terbuka sambil mengemudi, kendaraan lebih cepat dengan Boost dan drift, skor v2. Uji drive, route, shell, dan play. Penilaian rasa berkendara oleh pemain belum dilakukan |
+| V1.3 | DONE | M06–M10, bukit, waktu, cuaca, dan pemilih suasana Training. tests/unit/terrain.test.ts, sectors.test.ts, baseline.test.ts, T15 dan T08 cuaca di browser. Rasa berkendara, keterbacaan malam di ponsel fisik, dan suara hujan belum dinilai manusia |
+| V1.3 poles | DONE | Hujan bersel tetap yang tidak berayun bersama zoom dan embusan, latar Title acak dengan silang pudar, layar muat dengan rantai sinyal dan kiat. tests/unit/preview.test.ts dan shell di browser. Pemuatan adegan 1 km menahan utas utama sampai 1,3 detik di balik gambar diam |
 | D00 | TODO | Perlu pemilihan scope baru |
 | AUDIT 1–4 | DONE | Audit A01–A07 pada versi 0.1.0: geometri UAV, status tujuan dan paket, ringkasan hop, Title, Briefing, ikon resmi. Uji vehicles, status, dan shell |
 
 Kinerja M01 selama 10 detik, Chromium di komputer pengembang: menu dan mengemudi dengan panel telemetri median 16,7 ms, p95 16,9 ms pada 1280×720. Pada emulasi 390×844 skala 2 median 16,7 ms, p95 17,1 ms di menu dan 33,3 ms saat mengemudi dengan telemetri terbuka. Unduhan JS 1,86 MB gzip.
+
+Versi 1.3, 6 detik mengemudi pada 1280×720, Intel UHD 620, grafis High: median 16,7 ms di M01 dan M06–M10. p95 16,8–17,0 ms, kecuali M10 33,3 ms.
 
 ## Berikutnya
 
@@ -60,6 +64,6 @@ Kinerja M01 selama 10 detik, Chromium di komputer pengembang: menu dan mengemudi
 ## Sebelum rilis
 
 - typecheck, uji unit, build, dan uji browser lulus. Lihat perintahnya di [README.md](README.md).
-- Mainkan M01 lewat relay dan lewat pendaratan, M03 dengan penyerahan lokal, M04 dengan Loiter, dan M05 dengan kedua UAV. Periksa Retry, kegagalan, ekspor, dan muat ulang.
+- Mainkan M01 lewat relay dan lewat pendaratan, M03 dengan penyerahan lokal, M04 dengan Loiter, dan M05, M09, serta M10 dengan kedua UAV. Periksa Retry, kegagalan, ekspor, dan muat ulang.
 - Tidak ada rahasia, path lokal, atau data riset di `git ls-files` maupun di dist/.
 - Label SIMULATED · SYNTHETIC tetap tampil selama T14 belum lulus.

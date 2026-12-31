@@ -1,4 +1,5 @@
 import { createRng } from '../src/core/rng'
+import { heightAt, slopeAt } from '../src/world/relief'
 import { distanceToPolyline, type Area, type Level, type Point, type Structure, type StructureKind } from '../src/world/level'
 
 /** Kotak dari titik tengah. */
@@ -28,6 +29,50 @@ export const basecamp = (x: number, z: number): Structure[] => [
 
 export const sensors = (nodes: Level['nodes']): Structure[] => nodes.map((n) => solid('sensor', `sensor-n${n.id}`, n.x, n.z, 0.6, 0.6, 1.6, null))
 
+/** Menaruh struktur di permukaan bukit. Kaki bangunan mengikuti sudut terendah agar tidak melayang. */
+export function settle(level: Level): Level {
+  if (!level.relief) return level
+  return {
+    ...level,
+    structures: level.structures.map((s) => {
+      const base = Math.min(...[s.x0, s.x1].flatMap((x) => [s.z0, s.z1].map((z) => heightAt(level, x, z))))
+      return base > 0 ? { ...s, base } : s
+    }),
+  }
+}
+
+/** Lentera atau tiang listrik berselang tetap di tepi jalan, dilewati bila tempatnya terpakai. */
+export function roadside(level: Level, kind: 'lamp' | 'pole', roads: string[], gapM: number): Level {
+  const [half, height, off] = kind === 'lamp' ? [0.18, 2.6, 1.4] : [0.22, 7.5, 3.4]
+  const added: Structure[] = []
+  for (const road of level.roads.filter((r) => roads.includes(r.id))) {
+    let next = gapM / 2
+    let walked = 0
+    for (let i = 1; i < road.points.length; i++) {
+      const [a, b] = [road.points[i - 1]!, road.points[i]!]
+      const length = Math.hypot(b.x - a.x, b.z - a.z)
+      const [ux, uz] = [(b.x - a.x) / length, (b.z - a.z) / length]
+      for (; next < walked + length; next += gapM) {
+        const side = kind === 'pole' || added.length % 2 ? 1 : -1
+        const d = side * (road.width / 2 + off)
+        const p = { x: a.x + ux * (next - walked) - uz * d, z: a.z + uz * (next - walked) + ux * d }
+        const { basecamp: base } = level
+        const dir = { x: Math.sin(base.heading), z: -Math.cos(base.heading) }
+        const free = p.x > 4 && p.z > 4 && p.x < level.size - 4 && p.z < level.size - 4
+          && level.structures.every((s) => p.x < s.x0 - 1.6 || p.x > s.x1 + 1.6 || p.z < s.z0 - 1.6 || p.z > s.z1 + 1.6)
+          && level.water.every((w) => p.x < w.x0 - 1 || p.x > w.x1 + 1 || p.z < w.z0 - 1 || p.z > w.z1 + 1)
+          && level.roads.every((r) => distanceToPolyline(p, r.points) > r.width / 2 + 0.9)
+          && Math.hypot(p.x - level.spawn.x, p.z - level.spawn.z) > 7 && Math.hypot(p.x - base.x, p.z - base.z) > base.radius + 4
+          && !(Math.abs((p.x - base.x) * dir.x + (p.z - base.z) * dir.z) < 90 && Math.abs((p.x - base.x) * -dir.z + (p.z - base.z) * dir.x) < 12)
+          && level.nodes.every((n) => Math.hypot(p.x - n.x, p.z - n.z) > 5)
+        if (free) added.push(solid(kind, `${kind}-${road.id}-${Math.round(next)}`, p.x, p.z, half * 2, half * 2, height, null))
+      }
+      walked += length
+    }
+  }
+  return settle({ ...level, structures: [...level.structures, ...added] })
+}
+
 export interface Scatter { area: Area, houses: number, trees: number, seed: number }
 
 /**
@@ -51,6 +96,7 @@ export function scatter(level: Level, { area, houses, trees, seed }: Scatter): L
       && (!level.field || Math.hypot(p.x - level.field.x, p.z - level.field.z) > level.field.radius + 3 + half)
       && level.roads.every((r) => distanceToPolyline(p, r.points) > r.width / 2 + road + half)
       && level.paddies.every((b) => clear(b, 1.5)) && level.water.every((b) => clear(b, 2))
+      && (!level.relief || half < 1 || Math.hypot(...Object.values(slopeAt(level, p.x, p.z))) < 0.08)
       && placed.every((s) => clear(s, s.kind === 'trunk' ? 1.5 : 3.5))
   }
   const place = (count: number, half: number, road: number, make: (p: Point, i: number) => Structure) => {
@@ -61,5 +107,5 @@ export function scatter(level: Level, { area, houses, trees, seed }: Scatter): L
   }
   place(houses, 5.5, 1, (p, i) => house(`house-${seed}-${i}`, p.x, p.z, 8 + rng.uniform() * 2.5, 6.5 + rng.uniform() * 1.5))
   place(trees, 0.35, 2, (p, i) => solid('trunk', `tree-${seed}-${i}`, p.x, p.z, 0.7, 0.7, 6, null))
-  return { ...level, structures: placed }
+  return settle({ ...level, structures: placed })
 }

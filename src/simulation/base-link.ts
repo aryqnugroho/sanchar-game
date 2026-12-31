@@ -10,6 +10,8 @@ export interface BaseSnapshot {
   /** Alasan jalur wireless tidak tersedia, null saat aktif */
   reason: BaseReason | null
   distanceM: number
+  /** Jarak masuk jalur wireless pada cuaca misi ini */
+  rangeM: number
   /** 0…1 selama penyerahan lokal berjalan */
   handover: number | null
 }
@@ -19,6 +21,8 @@ export interface BaseOptions {
   priority: { nodeId: NodeId, untilMs: number } | null
   /** Fixture: jumlah ACK server pertama yang dihilangkan */
   dropAcks?: number
+  /** Pengali jangkauan akibat hujan */
+  rangeFactor?: number
 }
 
 type Due = { kind: 'ingest' | 'ack', report: Report }
@@ -53,7 +57,7 @@ export class BaseLink {
     const outage = this.options.outages.some((o) => this.now >= o.fromMs && this.now < o.toMs)
     const reason: BaseReason | null = !airborne ? 'ON_PAD'
       : outage ? 'OUTAGE'
-      : this.distanceM > (this.up ? BASE.leaveM : BASE.enterM) ? 'OUT_OF_RANGE'
+      : this.distanceM > (this.up ? BASE.leaveM : BASE.enterM) * (this.options.rangeFactor ?? 1) ? 'OUT_OF_RANGE'
       : this.geometry.hits(uav, a).length > 0 ? 'OBSTRUCTED' : null
     const wasUp = this.up
     this.reason = reason
@@ -114,6 +118,7 @@ export class BaseLink {
       up: this.up,
       reason: this.reason,
       distanceM: this.distanceM,
+      rangeM: BASE.enterM * (this.options.rangeFactor ?? 1),
       handover: this.handoverStartMs === null ? null : Math.min(1, (this.now - this.handoverStartMs) / BASE.handoverMs),
     }
   }

@@ -4,7 +4,7 @@ import { reportKey, type EmitEvent, type Report, type Vec3 } from '../core/types
 import { SIK, SikSchedule, decodeFrame, encodeFrame, sikState, type SikState } from './protocol/sik'
 import { FlowStats } from './qos/flow'
 import { SequenceTracker } from './qos/sequence'
-import { evaluateLink, isDelivered, nextShadow, validateProfile, type LinkSample, type RfGeometry, type RfProfile } from './rf/propagation'
+import { evaluateLink, isDelivered, nextShadow, validateProfile, type AirLoss, type LinkSample, type RfGeometry, type RfProfile } from './rf/propagation'
 
 export interface SikSnapshot {
   state: SikState
@@ -14,6 +14,7 @@ export interface SikSnapshot {
   rssiDbm: number | null
   snrDb: number | null
   distanceM: number | null
+  rainLossDb?: number
   obstacleIds: string[]
   pdrPct: number | null
   uniqueRx: number
@@ -74,14 +75,14 @@ export class SikLink {
     }
   }
 
-  step(tick: number, nowMs: number, ugv: Vec3, uav: Vec3 | null, powered: boolean, cached: { key: string, report: Report }[]): void {
+  step(tick: number, nowMs: number, ugv: Vec3, uav: Vec3 | null, powered: boolean, cached: { key: string, report: Report }[], air?: AirLoss): void {
     this.now = nowMs
     if (tick % 6 === 0) {
       if (tick > 0) {
         this.shadow.down = nextShadow(this.shadow.down, this.profile, this.rng.shadow)
         this.shadow.up = nextShadow(this.shadow.up, this.profile, this.rng.shadowUp)
       }
-      this.sample = uav ? evaluateLink(ugv, uav, this.geometry, this.profile, this.shadow.down) : null
+      this.sample = uav ? evaluateLink(ugv, uav, this.geometry, this.profile, this.shadow.down, air) : null
     }
     if ((uav !== null) !== this.receiving) this.setReceiving(uav !== null)
     if (powered && nowMs >= this.nextSlotMs) this.transmit(cached)
@@ -133,7 +134,7 @@ export class SikLink {
     if (this.now < this.nextAckMs || this.now < this.frameEndMs || this.lastValidMs === null || !this.sample) return
     this.nextAckMs = this.now + SIK.uavAckPeriodMs
     const rssiDbm = this.sample.rssiDbm - this.shadow.down + this.shadow.up
-    const probability = 1 / (1 + Math.exp(-(rssiDbm - this.profile.noiseDbm - this.profile.snr50Db) / this.profile.transitionDb))
+    const probability = 1 / (1 + Math.exp(-(rssiDbm - this.profile.noiseDbm - (this.sample.noiseDb ?? 0) - this.profile.snr50Db) / this.profile.transitionDb))
     if (isDelivered(this.rng.lossUp.uniform(), probability)) this.queue.push(this.now + this.profile.transitMs, { kind: 'ack', link: this.sample })
   }
 
@@ -169,6 +170,7 @@ export class SikLink {
       snrDb: heard && s ? s.snrDb : null,
       distanceM: s?.distanceM ?? null,
       obstacleIds: s?.obstacleIds ?? [],
+      rainLossDb: s?.rainLossDb,
       pdrPct: tracker.pdrPct,
       uniqueRx: tracker.unique,
       expected: tracker.expected,

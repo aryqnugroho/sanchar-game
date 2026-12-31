@@ -27,6 +27,14 @@ Sediakan satu konfigurasi per hop dan versi. Contoh fixture Wi-Fi untuk unit tes
 
 Gunakan sigmaDb 2 pada permainan sintetis normal. p0Dbm adalah daya terima acuan yang sudah mencakup kontribusi pemancar dan antena. Jangan menambah daya pemancar dua kali. Gunakan log10 dan norm vektor 3D. Pastikan d0M dan transitionDb positif, |rho| < 1 dan semua angka terbatas. Gunakan aliran RNG eksplisit per perangkat dan arah. Saat frame dikirim, bekukan kondisi radio untuk undian tersebut. Matikan efek sampling pada fixture geometri. Untuk Hop 3 gunakan SCENARIO dengan metrik daya null.
 
+## Cuaca
+
+Koefisien berada di [content/weather-synthetic-v1.ts](content/weather-synthetic-v1.ts), terpisah dari profil v1 yang tidak berubah. Rumusnya di [GDD.md](GDD.md) §5.1.
+
+**Redaman hujan sengaja diperbesar untuk permainan.** Pada 2,4 GHz dan 433 MHz, redaman hujan nyata hanya sekitar 0,01 dB/km dan tidak terasa pada jarak permainan. Gim memakai 90 dB/km untuk Wi-Fi dan 40 dB/km untuk SiK pada hujan penuh. Jangan mengutip angka ini sebagai sifat fisik, dan jangan memakainya saat kalibrasi. Label SYNTHETIC dan penjelasan di Field Guide harus tetap tampil.
+
+Uji di tests/unit/terrain.test.ts: tanpa cuaca hasilnya identik, hujan menambah redaman menurut jarak, petir menaikkan noise sesaat, dan bukit memutus segmen hingga UAV naik.
+
 ## Fixture wajib
 
 | Kasus | Masukan | Ekspektasi |

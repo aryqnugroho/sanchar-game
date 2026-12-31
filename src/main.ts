@@ -1,12 +1,11 @@
-import '@fontsource-variable/inter'
-import '@fontsource-variable/jetbrains-mono'
 import './ui/style.css'
 import { training as trainingMission } from '../content/training'
 import { TrainingLog } from './ui/training'
 import { missions, profiles } from '../content/missions'
+import { PRESETS, type Preset } from '../content/weather-synthetic-v1'
 import { AudioEngine, measurePeak } from './audio/engine'
 import { FixedStepper } from './core/clock'
-import { Run, type Poses } from './core/run'
+import { Run, type Poses, type Snapshot } from './core/run'
 import type { Hop, SimEvent, UavType } from './core/types'
 import { GameView, type Overlay } from './rendering/view'
 import { SaveStore, applyResult, defaults, isUnlocked, type Graphics, type Settings } from './storage/save'
@@ -16,6 +15,7 @@ import { Hud } from './ui/hud'
 import { icons } from './ui/icons'
 import { PlayerInput, type Press } from './ui/input'
 import { LivePanel, type PanelKind } from './ui/panel'
+import { Dissolve, sceneBag } from './ui/preview'
 import { UGV_SHARE, drawPlan, placeLabels, planPoints, planStop } from './ui/plan'
 import { aboutScreen, guideScreen, trainingScreen, briefingScreen, confirmScreen, controlsHelp, mapPanel, pauseScreen, reportScreen, selectScreen, settingsScreen, telemetryPanel, telemetryScreen, titleScreen, type Screen } from './ui/screens'
 import { focusHop } from './ui/status'
@@ -28,6 +28,8 @@ import { planRoute } from './world/route'
 const HUD_PERIOD_MS = 100
 const END_DELAY_MS = 1100
 const PREVIEW_MS = 7500
+/** Lama satu adegan latar judul sebelum berganti */
+const SCENE_MS = 14_000
 const OVERLAYS: readonly Overlay[] = ['Normal', 'Coverage', 'Network']
 type PauseReason = 'manual' | 'hidden' | 'stall' | 'context'
 const PAUSE_TEXT: Record<PauseReason, string> = { manual: desc.pauseManual, hidden: desc.pauseHidden, stall: desc.pauseStall, context: desc.pauseContext }
@@ -39,7 +41,9 @@ function showFatal(title: string, reason: string): void {
   document.body.innerHTML = `<main class="fatal"><h1 lang="en">${title}</h1><p>${reason}</p></main>`
 }
 
-async function start(): Promise<void> {
+/** report memberi tahu layar muat tahap mana yang selesai: 1 kode, 2 fisika, 3 dunia. */
+export async function start(report: (done: number) => void): Promise<void> {
+  report(1)
   const root = document.documentElement
   applyTheme(root)
   const canvas = document.getElementById('world') as HTMLCanvasElement
@@ -61,6 +65,7 @@ async function start(): Promise<void> {
   const glyphs = 'Aa0 .,·−–×→°≤…’“”'
   await Promise.all([initPhysics(), ...["'Inter Variable'", "'JetBrains Mono Variable'"].map((family) => document.fonts.load(`16px ${family}`, glyphs).catch(() => []))])
   view.setQuality(settings.graphics)
+  report(2)
 
   // ---------- Keadaan aplikasi ----------
   type Mode = 'menu' | 'playing' | 'paused' | 'ending' | 'report'
@@ -76,6 +81,7 @@ async function start(): Promise<void> {
   let movedM = 0
   let training: TrainingLog | null = null
   let aircraft: UavType = 'multirotor'
+  let weather: Preset = 'Day'
   let newBest = false
   let endsAt = 0
   const stepper = new FixedStepper()
@@ -101,6 +107,7 @@ async function start(): Promise<void> {
 
   function prepareRun(type = uav): void {
     demo = null
+    changing = false
     panel.close()
     run?.dispose()
     run = new Run({ mission, uav: type, profiles, runId: `${Date.now().toString(36)}-${++runCount}` })
@@ -109,33 +116,62 @@ async function start(): Promise<void> {
     last = {}
     movedM = 0
     newBest = false
-    view.load(mission.level, type, mission.uavOptions.includes('fixedwing'))
+    view.load(mission.level, type, mission.uavOptions.includes('fixedwing'), mission.conditions, mission.deadlineMs)
   }
 
-  // ---------- Latar menu: UGV berkeliling desa M01 dengan simulasi yang sama seperti permainan ----------
-  let demo: { path: Point[], next: number } | null = null
+  // ---------- Latar menu: UGV berjalan di sektor acak dengan simulasi yang sama seperti permainan ----------
+  let demo: { path: Point[], next: number, untilMs: number } | null = null
+  /** Benar selama adegan berikutnya disiapkan. Gambar diam menutup dunia, jadi dunia tidak perlu digambar. */
+  let changing = false
+  const still = new Dissolve(canvas, () => settings.reducedMotion)
+  ui.prepend(still.el)
+  const nextScene = sceneBag(missions)
 
-  function startDemo(): void {
+  /** Resolusinya menandai adegan pertama yang benar-benar siap tampil. */
+  async function startDemo(): Promise<void> {
     training = null
     if (demo) return
-    mission = missions[0]!
+    const scene = nextScene()
+    mission = scene.mission
     prepareRun('multirotor') // pilihan UAV pemain untuk misi lain tidak berubah
-    const road = (id: string) => mission.level.roads.find((r) => r.id === id)!.points
-    demo = { path: [...road('west').slice(1), ...road('east').toReversed().slice(1)], next: 0 }
+    stepper.reset()
+    const mine = demo = { path: scene.path, next: 0, untilMs: Infinity }
+    changing = true
+    await view.ready()
+    if (demo !== mine) return
+    changing = false
+    mine.untilMs = performance.now() + SCENE_MS
+    paint(run.snapshot(), 0)
+    still.release()
+  }
+
+  /** Bingkai terakhir ditahan sebagai gambar diam, lalu dunia baru muncul perlahan di baliknya. */
+  function changeScene(): void {
+    const leaving = demo
+    changing = true
+    freeze()
+    // Beri waktu gambar diam tampil sebelum pemuatan dunia memakai utas utama.
+    setTimeout(() => { if (demo === leaving && demo) { demo = null; void startDemo() } }, 60)
+  }
+
+  function freeze(): void {
+    paint(run.snapshot(), 0)
+    still.take()
   }
 
   function driveDemo(dt: number): void {
     if (!demo || settings.reducedMotion) return
-    if (run.outcome.status !== 'RUNNING') { demo = null; return startDemo() }
+    if (run.outcome.status !== 'RUNNING' || performance.now() > demo.untilMs && root.dataset.sheet === 'title') return changeScene()
     const ticks = stepper.advance(dt)
     if (ticks === 'stall') return
     for (let i = 0; i < ticks; i++) {
       const { ugv } = run.poses()
       const at = demo.path[demo.next]!
-      const d = Math.hypot(at.x - ugv.x, at.z - ugv.z)
-      if (d < 7) demo.next = (demo.next + 1) % demo.path.length
+      const d = Math.hypot(at.x - ugv.x, at.z - ugv.z) || 1
+      const arrived = d < 5 && demo.next === demo.path.length - 1
+      if (d < 5 && !arrived) demo.next++
       previous = run.poses()
-      run.enqueue({ type: 'control', input: { frame: 'world', x: ((at.x - ugv.x) / d) * 0.78, y: (-(at.z - ugv.z) / d) * 0.78, climb: 0, brake: false } })
+      run.enqueue({ type: 'control', input: { frame: 'world', x: arrived ? 0 : ((at.x - ugv.x) / d) * 0.78, y: arrived ? 0 : (-(at.z - ugv.z) / d) * 0.78, climb: 0, brake: arrived } })
       run.step()
     }
     consumeEvents(false)
@@ -241,10 +277,16 @@ async function start(): Promise<void> {
     }
   }
 
-  function showTitle(): void {
+  let opened: Promise<void> = Promise.resolve()
+  function openMenu(): void {
+    if (run && !demo) freeze()
     mode = 'menu'
     hud.hide()
-    startDemo()
+    opened = startDemo()
+  }
+
+  function showTitle(): void {
+    openMenu()
     show('title', () => titleScreen(data, store.state, upNext(), missions[0]!))
   }
 
@@ -256,6 +298,7 @@ async function start(): Promise<void> {
     mode = 'menu'
     hud.hide()
     prepareRun()
+    still.release()
     plan = { x: 0, z: 0, extent: 300, moved: false, startMs: settings.reducedMotion ? null : performance.now() + 500, drawn: '' }
     show('briefing', () => briefingScreen(mission, uav, input.touch))
   }
@@ -263,14 +306,12 @@ async function start(): Promise<void> {
   const upNext = () => missions.find((m) => isUnlocked(missions, data, m.id) && !data.completed.includes(m.id))
 
   const showSelect = () => {
-    mode = 'menu'
-    hud.hide()
-    startDemo()
+    openMenu()
     show('select', () => selectScreen(missions, data))
   }
   function showTraining(): void {
     backTo = showTitle
-    show('training', () => trainingScreen(aircraft))
+    show('training', () => trainingScreen(aircraft, weather))
   }
   const showSettings = () => {
     const back = mode === 'paused' ? showPause : showTitle
@@ -296,6 +337,7 @@ async function start(): Promise<void> {
 
   function play(): void {
     mode = 'playing'
+    still.release()
     hideSheet()
     stepper.reset()
     lastFrame = null
@@ -396,9 +438,13 @@ async function start(): Promise<void> {
       aircraft = arg as UavType
       sheet.querySelectorAll<HTMLElement>('[data-action="aircraft"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.arg === arg)))
     },
+    weather: (arg) => {
+      weather = arg as Preset
+      sheet.querySelectorAll<HTMLElement>('[data-action="weather"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arg === arg)))
+    },
     'swap-uav': (arg) => swapTrainingUav(arg as UavType),
     practice: () => {
-      mission = trainingMission
+      mission = PRESETS[weather] ? { ...trainingMission, conditions: PRESETS[weather] } : trainingMission
       uav = aircraft
       deploy()
     },
@@ -571,10 +617,28 @@ async function start(): Promise<void> {
       consumeEvents()
       if (run.outcome.status !== 'RUNNING') finish()
     }
-    if (mode === 'menu') driveDemo(dt)
+    if (mode === 'menu' && !changing) driveDemo(dt)
     const s = run.snapshot()
     const active = mode === 'playing' || mode === 'ending'
-    const moving = active || demo !== null
+    if (!changing) paint(s, dt)
+    audio?.update(active ? s : null, mission.level)
+    if (warmup) { warmup = false; lastFrame = null }
+    audio?.schedule()
+    paintPlan(now)
+    if (mode === 'menu') return
+    if (mode === 'ending' && now >= endsAt) { mode = 'report'; showReport() }
+    hud.updateMarkers(s, (p, h, absolute) => view.project(p, h, absolute), safeArea())
+    if (now >= hudDue) {
+      hudDue = now + HUD_PERIOD_MS
+      if (mode === 'playing') training?.update(s, mission)
+      hud.update(s, mode === 'playing' ? selectHint(s, { mission, training, panel: panel.kind, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null, training?.progress)
+      layout()
+    }
+    panel.update(now)
+  }
+
+  function paint(s: Snapshot, dt: number): void {
+    const moving = mode === 'playing' || mode === 'ending' || demo !== null
     const { spawn } = mission.level
     view.render({
       run, snapshot: s, previous, alpha: moving ? stepper.alpha : 1, dtMs: moving || plan ? Math.min(dt, 100) : 0, overlay,
@@ -583,20 +647,6 @@ async function start(): Promise<void> {
         : settings.reducedMotion ? { x: spawn.x + 5, z: spawn.z - (innerHeight > innerWidth ? 4 : 23), shot: 'title' }
         : { ...ahead(s.ugv), shot: 'title' },
     })
-    audio?.update(active ? s : null, mission.level)
-    if (warmup) { warmup = false; lastFrame = null }
-    audio?.schedule()
-    paintPlan(now)
-    if (mode === 'menu') return
-    if (mode === 'ending' && now >= endsAt) { mode = 'report'; showReport() }
-    hud.updateMarkers(s, (p, h) => view.project(p, h), safeArea())
-    if (now >= hudDue) {
-      hudDue = now + HUD_PERIOD_MS
-      if (mode === 'playing') training?.update(s, mission)
-      hud.update(s, mode === 'playing' ? selectHint(s, { mission, training, panel: panel.kind, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null, training?.progress)
-      layout()
-    }
-    panel.update(now)
   }
 
   /** Latar menu melihat sedikit ke depan UGV. */
@@ -641,7 +691,6 @@ async function start(): Promise<void> {
   }
 
   showTitle()
-  requestAnimationFrame(frame)
 
   // Hanya ada pada build uji. Vite membuang cabang ini dari build produksi.
   if (import.meta.env.MODE === 'test') {
@@ -658,9 +707,8 @@ async function start(): Promise<void> {
       },
     })
   }
-}
 
-start().catch((error: unknown) => {
-  console.error(error)
-  showFatal(label.startError, desc.startError)
-})
+  await opened
+  report(3)
+  requestAnimationFrame(frame)
+}

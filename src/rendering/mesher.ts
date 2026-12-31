@@ -6,11 +6,13 @@ export interface Turn { x?: number, y?: number, z?: number }
 /** Menggabungkan bentuk sederhana berwarna menjadi satu mesh berpermukaan datar. */
 export class Mesher {
   private parts: BufferGeometry[] = []
+  /** Ditambahkan ke ketinggian setiap bagian berikutnya, untuk struktur di lereng. */
+  lift = 0
 
   add(geometry: BufferGeometry, color: string, x = 0, y = 0, z = 0, turn: Turn = {}): this {
     const g = geometry.index ? geometry.toNonIndexed() : geometry
     g.applyMatrix4(new Matrix4().compose(
-      new Vector3(x, y, z),
+      new Vector3(x, y + this.lift, z),
       new Quaternion().setFromEuler(new Euler(turn.x ?? 0, turn.y ?? 0, turn.z ?? 0, 'YXZ')),
       new Vector3(1, 1, 1),
     ))

@@ -1,12 +1,14 @@
 import type { NodeId, UavType } from '../core/types'
 import type { RfMaterial } from '../simulation/rf/propagation'
+import { MAX_ROAD_GRADE, heightAt, maxGrade, type Mound } from './relief'
+import type { Conditions } from './weather'
 
 export interface Point { x: number, z: number }
 export interface Area { x0: number, x1: number, z0: number, z1: number }
 
 export type StructureKind =
   | 'school' | 'clinic' | 'rubble' | 'house' | 'block' | 'wall' | 'tent' | 'mast'
-  | 'grove' | 'trunk' | 'sensor' | 'hill' | 'river'
+  | 'grove' | 'trunk' | 'sensor' | 'hill' | 'river' | 'lamp' | 'pole'
 
 /** Volume kotak. Collider dan penghalang radio sengaja dikonfigurasi terpisah (F02). */
 export interface Structure extends Area {
@@ -15,6 +17,8 @@ export interface Structure extends Area {
   height: number
   collider: boolean
   rf: RfMaterial | null
+  /** Tinggi tanah di kaki struktur. Kosong berarti 0. */
+  base?: number
 }
 
 export interface Road { id: string, width: number, points: Point[] }
@@ -36,6 +40,8 @@ export interface Level {
   nodes: SensorNode[]
   /** Dekorasi datar tanpa collider maupun efek radio. */
   paddies: Area[]
+  /** Bukit yang dapat didaki. Tanpa isian ini seluruh peta datar. */
+  relief?: Mound[]
 }
 
 export type BadgeRule =
@@ -62,6 +68,8 @@ export interface Mission {
   needsLocal: boolean
   needsLoiter: boolean
   badge: BadgeRule | null
+  /** Waktu dan cuaca. Tanpa isian ini siang cerah, tanpa pengaruh pada simulasi. */
+  conditions?: Conditions
 }
 
 export function distanceToPolyline(p: Point, points: readonly Point[]): number {
@@ -92,6 +100,20 @@ export function validateLevel(level: Level): void {
   for (const p of [level.spawn, level.basecamp, ...level.nodes, ...level.roads.flatMap((r) => r.points)]) {
     if (!inside(level, p)) fail(`titik (${p.x}, ${p.z}) di luar arena`)
   }
+  if (!level.relief) return
+  for (const m of level.relief) {
+    if (!(m.height > 0 && m.top >= 0 && m.top < 1) || !inside(level, { x: m.x - m.rx, z: m.z - m.rz }) || !inside(level, { x: m.x + m.rx, z: m.z + m.rz })) fail(`bukit ${m.id} tidak valid`)
+  }
+  for (const road of level.roads) {
+    const grade = maxGrade(level, road.points)
+    if (grade > MAX_ROAD_GRADE) fail(`jalan ${road.id} terlalu terjal (${grade.toFixed(2)})`)
+  }
+  const flat = (p: Point, what: string) => { if (heightAt(level, p.x, p.z) > 0.01) fail(`${what} harus di tanah datar`) }
+  for (let k = 0; k < 8; k++) flat({ x: level.basecamp.x + Math.sin(k * Math.PI / 4) * level.basecamp.radius, z: level.basecamp.z + Math.cos(k * Math.PI / 4) * level.basecamp.radius }, 'posko')
+  flat(level.spawn, 'titik awal')
+  for (const [what, areas] of [['air', [...level.water, ...level.structures.filter((s) => s.kind === 'river')]], ['sawah', level.paddies]] as const) for (const a of areas) {
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) flat({ x: a.x0 + ((a.x1 - a.x0) * i) / 8, z: a.z0 + ((a.z1 - a.z0) * j) / 8 }, what)
+  }
 }
 
 export function validateMission(m: Mission): void {
@@ -102,5 +124,7 @@ export function validateMission(m: Mission): void {
   for (const ms of [...Object.values(m.nodeDeadlineMs), ...Object.values(m.minSampledMs)]) {
     if (ms < 0 || ms > m.deadlineMs) fail('waktu per node di luar durasi misi')
   }
+  const c = m.conditions
+  if (c && !(c.rain >= 0 && c.rain <= 1)) fail('hujan harus 0 sampai 1')
   for (const o of m.outages) if (o.fromMs < 0 || o.toMs <= o.fromMs) fail('jadwal pemadaman tidak valid')
 }

@@ -10,6 +10,8 @@ import { UGV, createUgvState, stepUgv, type Ground, type UgvState } from '../veh
 import { createAirspace, createRfGeometry } from '../world/geometry'
 import { distanceToPolyline, validateMission, type Mission, type Point } from '../world/level'
 import { createGroundMover, type GroundMover } from '../world/physics'
+import { heightAt, slopeAt } from '../world/relief'
+import { Weather, type WeatherSnapshot } from '../world/weather'
 import { TICK_S, tickToMs } from './clock'
 import { IDLE_INPUT, type Action, type Command, type ControlInput, type EmitEvent, type NodeId, type Report, type SimEvent, type UavType, type VehicleId } from './types'
 
@@ -58,13 +60,15 @@ export interface Snapshot {
   remainingMs: number
   active: VehicleId
   context: ContextAction | null
-  ugv: UgvState & { inWater: boolean, inPaddy: boolean, onRoad: boolean, contactId: string | null, recovering: boolean, sinking: boolean, submerge: number }
+  ugv: UgvState & { inWater: boolean, inPaddy: boolean, onRoad: boolean, contactId: string | null, recovering: boolean, sinking: boolean, submerge: number, groundY: number, grade: number }
   uav: UavState & { airborne: boolean, returnCost: number | null }
   nodes: NodeView[]
   zoneId: number | null
   sik: SikSnapshot
   base: BaseSnapshot
   goals: { nodes: { id: NodeId, done: boolean }[], local: boolean | null, loiter: boolean | null }
+  /** null pada misi siang cerah tanpa cuaca */
+  weather: WeatherSnapshot | null
   outcome: Outcome
 }
 
@@ -108,6 +112,7 @@ export class Run {
   private base: BaseLink
   private mover: GroundMover
   private airspace
+  private weather: Weather | null
 
   constructor(readonly config: RunConfig) {
     const { mission, profiles, fixtures = {} } = config
@@ -117,15 +122,18 @@ export class Run {
     const { level } = mission
     this.ugv = createUgvState(level.spawn)
     this.uav = createUav(config.uav, level)
-    const geometry = createRfGeometry(level.structures)
+    const geometry = createRfGeometry(level.structures, level.relief)
+    this.weather = mission.conditions ? new Weather(mission.conditions, this.seed, level.size) : null
+    const nodes = level.relief ? level.nodes.map((n) => ({ ...n, antennaM: n.antennaM + heightAt(level, n.x, n.z) })) : level.nodes
     this.airspace = createAirspace(level.structures)
-    this.wifi = new WifiNetwork(level.nodes, profiles.wifi, geometry, this.seed, this.emit)
+    this.wifi = new WifiNetwork(nodes, profiles.wifi, geometry, this.seed, this.emit)
     this.sik = new SikLink(profiles.sik, geometry, this.seed, this.emit, this.onUavReport, fixtures.sik)
     const [urgent] = Object.entries(mission.nodeDeadlineMs)
     this.base = new BaseLink({ x: level.basecamp.x, y: level.basecamp.antennaM, z: level.basecamp.z }, geometry, this.inventory, this.emit, {
       outages: fixtures.baseOff ? [{ fromMs: 0, toMs: Infinity }] : mission.outages,
       priority: urgent ? { nodeId: Number(urgent[0]) as NodeId, untilMs: urgent[1] } : null,
       dropAcks: fixtures.dropServerAcks,
+      rangeFactor: this.weather?.baseRange,
     })
     this.mover = createGroundMover(level, UGV.radiusM)
     this.emit('RUN_START')
@@ -143,16 +151,19 @@ export class Run {
     if (this.outcome.status !== 'RUNNING') return
     const now = tickToMs(this.tick)
     while (this.pending.length > 0 && this.pending[0]!.tick <= this.tick) this.apply(this.pending.shift()!.action, now)
+    const { weather } = this
+    const strike = weather?.step(this.tick, now)
+    if (strike) this.emit('LIGHTNING', { reason: `STRIKE_${strike.index}` })
     this.moveUgv(now)
     const landed = this.moveUav()
 
     const { ugv, uav } = this
     const powered = ugv.energy > 0 && !this.submerging && !this.ugvSubmerged
-    const ugvAntenna = { x: ugv.x, y: UGV.antennaM, z: ugv.z }
+    const ugvAntenna = { x: ugv.x, y: heightAt(this.config.mission.level, ugv.x, ugv.z) + UGV.antennaM, z: ugv.z }
     const uavAntenna = { x: uav.x, y: Math.max(0.5, uav.y), z: uav.z }
     const airborne = isAirborne(uav)
-    this.wifi.step(this.tick, now, ugvAntenna, powered)
-    this.sik.step(this.tick, now, ugvAntenna, airborne ? uavAntenna : null, powered, this.wifi.cached())
+    this.wifi.step(this.tick, now, ugvAntenna, powered, weather?.air('wifi', now))
+    this.sik.step(this.tick, now, ugvAntenna, airborne ? uavAntenna : null, powered, this.wifi.cached(), weather?.air('sik', now))
     if (uav.phase !== 'DOWN') this.base.step(this.tick, now, uavAntenna, airborne, landed)
 
     if (this.tick % 30 === 0) this.record(now)
@@ -325,7 +336,15 @@ export class Run {
     this.inWater = water !== undefined
     this.onRoad = level.roads.some((r) => distanceToPolyline(p, r.points) <= r.width / 2 + 0.6)
     this.inPaddy = !this.inWater && !this.onRoad && level.paddies.some((b) => p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1)
-    return { onRoad: this.onRoad && !water, drag: water?.speedFactor ?? (this.onRoad ? 1 : UGV.groundFactor) }
+    const ground: Ground = { onRoad: this.onRoad && !water, drag: water?.speedFactor ?? (this.onRoad ? 1 : UGV.groundFactor) }
+    if (level.relief) ground.slope = slopeAt(level, p.x, p.z)
+    const { conditions: c } = this.config.mission
+    if (c && c.rain > 0) {
+      ground.grip = 1 - c.profile.ugv.grip * c.rain
+      ground.brake = 1 - c.profile.ugv.brake * c.rain
+      if (!this.onRoad) ground.drag *= 1 - c.profile.ugv.mud * c.rain
+    }
+    return ground
   }
 
   /** Mundur menyusuri jejak yang pernah dilalui selama 2,5 detik simulasi, tanpa teleport. */
@@ -351,7 +370,7 @@ export class Run {
     const { uav } = this
     const before = uav.energy
     const wasBlocked = uav.blockedId
-    const landed = stepUav(uav, this.active === 'uav' ? this.input : IDLE_INPUT, TICK_S, { level: this.config.mission.level, airspace: this.airspace })
+    const landed = stepUav(uav, this.active === 'uav' ? this.input : IDLE_INPUT, TICK_S, { level: this.config.mission.level, airspace: this.airspace, wind: this.weather?.wind })
     if (this.config.mission.freeRoam) uav.energy = before
     this.checkEnergy('UAV', before, uav.energy)
     if (uav.blockedId && !wasBlocked) this.emit('COLLISION', { txId: 'UAV', reason: `avoid:${uav.blockedId}` })
@@ -427,6 +446,14 @@ export class Run {
 
   badge(): boolean { return this.outcome.status === 'COMPLETE' && badgeEarned(this.config.mission, this.ledger, this.overlapSeen) }
 
+  /** Tanjakan searah badan UGV, positif saat menanjak. */
+  private grade(): number {
+    const { ugv, config: { mission: { level } } } = this
+    if (!level.relief) return 0
+    const slope = slopeAt(level, ugv.x, ugv.z)
+    return slope.x * Math.sin(ugv.heading) - slope.z * Math.cos(ugv.heading)
+  }
+
   /** Pose ringan untuk interpolasi visual. */
   poses(): Poses {
     const { ugv, uav } = this
@@ -463,6 +490,8 @@ export class Run {
         inPaddy: this.inPaddy,
         onRoad: this.onRoad,
         contactId: this.contactId,
+        groundY: heightAt(mission.level, this.ugv.x, this.ugv.z),
+        grade: this.grade(),
         recovering: this.recovery !== null,
         sinking: this.submerging !== null || this.ugvSubmerged,
         submerge: this.ugvSubmerged ? 1 : this.submerging ? Math.min(1, (timeMs - this.submerging.startMs) / SUBMERGE_MS) : 0,
@@ -483,6 +512,7 @@ export class Run {
       sik: this.sik.snapshot(),
       base: this.base.snapshot(),
       goals,
+      weather: this.weather?.snapshot(timeMs) ?? null,
       outcome: this.outcome,
     }
   }
