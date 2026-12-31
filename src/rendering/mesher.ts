@@ -68,10 +68,10 @@ export class Mesher {
 
   get empty(): boolean { return this.parts.length === 0 }
 
-  /** contact menggelapkan kaki objek, seolah ada bayangan kontak lembut. */
-  build(contact = false): BufferGeometry {
+  /** contact menggelapkan kaki objek, seolah ada bayangan kontak lembut. smooth mempertahankan normal lengkung bagian asalnya. */
+  build(contact = false, smooth = false): BufferGeometry {
     const merged = mergeGeometries(this.parts)
-    merged.computeVertexNormals()
+    if (!smooth) merged.computeVertexNormals()
     if (contact) {
       const y = merged.getAttribute('position')
       const c = merged.getAttribute('color')

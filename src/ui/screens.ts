@@ -182,6 +182,10 @@ export const aboutScreen = (): Screen => ({
       </div>
       <dl class="about-specs">
         <div>
+          <dt lang="en">${icons.layers}<span>New in ${version}</span></dt>
+          <dd>${desc.aboutNew}</dd>
+        </div>
+        <div>
           <dt lang="en">${icons.chart}<span>Signal Chain</span></dt>
           <dd class="about-chain" lang="en"><span>Sensor</span><i aria-hidden="true"></i><span>UGV</span><i aria-hidden="true"></i><span>UAV</span><i aria-hidden="true"></i><span>Basecamp</span></dd>
         </div>

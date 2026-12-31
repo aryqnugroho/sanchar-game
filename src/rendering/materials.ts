@@ -2,6 +2,7 @@ import {
   CanvasTexture,
   ClampToEdgeWrapping,
   DataTexture,
+  DoubleSide,
   LinearFilter,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
@@ -139,6 +140,73 @@ function makeContactShadowTexture(): Texture {
   return tex
 }
 
+const DETAIL_SIZE = 512
+/** Satu ulangan tekstur detail mencakup 32 satuan derau. */
+const DETAIL_CELLS = 32
+
+/**
+ * Derau permukaan yang dipanggang sekali saat muat, supaya shader cukup membaca tekstur alih-alih menghitungnya per piksel.
+ * R derau bertingkat, G derau halus satu tingkat, B jarak ke butir terdekat, A nomor acak butir itu.
+ */
+function makeDetailTexture(): Texture {
+  const size = DETAIL_SIZE
+  const rand = seededRand(6037)
+  const lattice = Array.from({ length: 256 * 256 }, rand)
+  const value = (x: number, y: number, period: number, shift: number): number => {
+    const ix = Math.floor(x)
+    const iy = Math.floor(y)
+    const fx = x - ix
+    const fy = y - iy
+    const u = fx * fx * (3 - 2 * fx)
+    const v = fy * fy * (3 - 2 * fy)
+    const x1 = (ix + 1) % period
+    const row = ((iy + shift) % 256) * 256
+    const next = (((iy + 1) % period + shift) % 256) * 256
+    const a = lattice[row + ix]! * (1 - u) + lattice[row + x1]! * u
+    const b = lattice[next + ix]! * (1 - u) + lattice[next + x1]! * u
+    return a * (1 - v) + b * v
+  }
+  const n = DETAIL_CELLS
+  const grains = Array.from({ length: n * n }, () => ({ x: rand(), y: rand(), id: rand() }))
+  const data = new Uint8Array(size * size * 4)
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = (i / size) * n
+    const y = (j / size) * n
+    const smooth = value(x, y, n, 0)
+    const layered = smooth * 0.5 + value(x * 2, y * 2, n * 2, 40) * 0.27 + value(x * 4, y * 4, n * 4, 110) * 0.15 + value(x * 8, y * 8, n * 8, 0) * 0.08
+    let near = 9
+    let id = 0
+    for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+      const cx = Math.floor(x) + ox
+      const cy = Math.floor(y) + oy
+      const g = grains[((cy + n) % n) * n + ((cx + n) % n)]!
+      const d = Math.hypot(cx + g.x - x, cy + g.y - y)
+      if (d < near) { near = d; id = g.id }
+    }
+    data.set([layered * 255, smooth * 255, Math.min(1, near) * 255, id * 255], (j * size + i) * 4)
+  }
+  const tex = new DataTexture(data, size, size, RGBAFormat)
+  tex.wrapS = tex.wrapT = RepeatWrapping
+  tex.minFilter = LinearMipmapLinearFilter
+  tex.magFilter = LinearFilter
+  tex.generateMipmaps = true
+  tex.anisotropy = 4
+  tex.needsUpdate = true
+  return tex
+}
+
+/** Dipakai bersama material permukaan. relief() memiringkan normal menurut tinggi semu sHeight tanpa geometri tambahan. */
+const DETAIL_GLSL = `uniform sampler2D uDetail;
+vec4 detail(vec2 p) { return texture2D(uDetail, p * ${(1 / DETAIL_CELLS).toFixed(5)}); }
+float fbm(vec2 p) { return texture2D(uDetail, p * ${(1 / DETAIL_CELLS).toFixed(5)}).r; }
+vec3 relief(vec3 p, vec3 n, float h) {
+  vec3 sx = dFdx(p), sy = dFdy(p), r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1), lx = length(sx) * 0.7, ly = length(sy) * 0.7;
+  return normalize(abs(det) * n - sign(det) * (clamp(dFdx(h), -lx, lx) * r1 + clamp(dFdy(h), -ly, ly) * r2));
+}
+`
+const RELIEF_NORMAL = '#include <normal_fragment_maps>\n       normal = relief(-vViewPosition, normal, sHeight);'
+
 /** Bulatan putih yang memudar lembut, untuk kabut lembah. */
 function makeSoftGlowTexture(): Texture {
   if (!hasDom()) {
@@ -197,11 +265,13 @@ let cachedMasonryGrain: Texture | null = null
 let cachedContactShadow: Texture | null = null
 let cachedSoftStreak: Texture | null = null
 let cachedSoftGlow: Texture | null = null
+let cachedDetail: Texture | null = null
 
 export const getGroundGrain = (): Texture => (cachedGroundGrain ??= makeGrainTexture(4101, 0.9, 0.15))
 export const getMasonryGrain = (): Texture => (cachedMasonryGrain ??= makeGrainTexture(8209, 0.85, 0.32))
 export const getContactShadowTexture = (): Texture => (cachedContactShadow ??= makeContactShadowTexture())
 export const getSoftGlowTexture = (): Texture => (cachedSoftGlow ??= makeSoftGlowTexture())
+const getDetail = (): Texture => (cachedDetail ??= makeDetailTexture())
 export const getSoftStreakTexture = (): Texture => (cachedSoftStreak ??= makeSoftStreakTexture())
 
 /**
@@ -221,6 +291,7 @@ export function createGroundMaterial(uniforms: WorldUniforms, layer = false): Me
     polygonOffsetUnits: -2,
   })
   const grain = getGroundGrain()
+  const detail = getDetail()
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain }
     bindSky(shader, uniforms)
@@ -234,24 +305,42 @@ export function createGroundMaterial(uniforms: WorldUniforms, layer = false): Me
        vSancharWorldPos = sancharWp.xyz;
        #include <project_vertex>`,
     )
-    shader.fragmentShader = 'uniform sampler2D uGrain;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
+    shader.uniforms.uDetail = { value: detail }
+    shader.fragmentShader = 'uniform sampler2D uGrain;\n' + DETAIL_GLSL + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace('#include <normal_fragment_maps>', RELIEF_NORMAL).replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-       float sancharGClose = texture2D(uGrain, vSancharWorldPos.xz * 0.095).r - 0.5;
-       float gMacro = texture2D(uGrain, vSancharWorldPos.xz * 0.022 + vec2(0.31, 0.17)).r - 0.5;
-       float detailMix = 1.0 + sancharGClose * 0.13 + gMacro * 0.11;
+       vec2 gp = vSancharWorldPos.xz;
+       float gpx = max(fwidth(gp.x), fwidth(gp.y));
+       float closeK = 1.0 - smoothstep(0.12, 0.4, gpx);
+       float green = smoothstep(-0.015, 0.045, diffuseColor.g - diffuseColor.r) * smoothstep(0.07, 0.15, diffuseColor.g);
+       float soil = (1.0 - green) * smoothstep(0.035, 0.1, diffuseColor.r - diffuseColor.b);
+       float big = fbm(gp * 0.09);
+       float med = fbm(mat2(0.8, 0.6, -0.6, 0.8) * gp * 0.62);
+       vec4 grit = detail(mat2(0.6, -0.8, 0.8, 0.6) * gp * 2.3);
+       float blades = fbm(vec2(gp.x * 3.4 + gp.y * 1.6, gp.y * 1.1 - gp.x * 0.5));
        // Tanah basah lebih gelap, dengan cekungan yang mengilap.
-       float pool = uWet * smoothstep(0.02, 0.2, gMacro + sancharGClose * 0.4);
-       diffuseColor.rgb *= detailMix * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.3 * uWet - 0.16 * pool);`,
+       float pool = uWet * smoothstep(0.53, 0.68, big * 0.7 + med * 0.35);
+       // Rumput: helai rebah, bercak kering, dan tanah yang mengintip.
+       vec3 turf = diffuseColor.rgb * mix(vec3(0.80, 0.90, 0.74), vec3(1.10, 1.02, 0.86), smoothstep(0.36, 0.64, big)) * (0.66 + 0.62 * med) * (0.68 + 0.64 * blades);
+       turf = mix(turf, vec3(0.42, 0.35, 0.19) * (0.7 + 0.6 * grit.r), 0.4 * smoothstep(0.52, 0.7, big + (med - 0.5) * 0.4));
+       turf = mix(turf, vec3(0.27, 0.2, 0.12), 0.5 * smoothstep(0.58, 0.72, med + (blades - 0.5) * 0.3) * closeK);
+       // Jalan tanah: butir halus dan kerikil.
+       float stone = smoothstep(0.12 + 0.24 * fract(grit.a * 9.0), 0.08, grit.b) * step(0.8, grit.a + (med - 0.5) * 0.5) * closeK;
+       vec3 dirt = diffuseColor.rgb * vec3(0.92, 0.85, 0.76) * (0.68 + 0.64 * grit.r) * (0.76 + 0.48 * big);
+       dirt = mix(dirt, vec3(0.5, 0.42, 0.32) * (0.6 + 0.6 * fract(grit.a * 5.0)), stone * 0.6);
+       vec3 rest = diffuseColor.rgb * (0.82 + 0.2 * grit.r + 0.16 * med);
+       diffuseColor.rgb = mix(mix(rest, dirt, soil), turf, green);
+       float sHeight = closeK * mix(grit.r * 0.05 + stone * 0.05 * soil, blades * 0.16 + med * 0.12, green);
+       diffuseColor.rgb *= sancharCloud(gp) * (1.0 - 0.34 * uWet - 0.2 * pool);`,
     ).replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
-       roughnessFactor = clamp(roughnessFactor + sancharGClose * 0.14, 0.72, 0.99);
+       roughnessFactor = clamp(roughnessFactor + (med - 0.5) * 0.14, 0.72, 0.99);
        roughnessFactor = mix(roughnessFactor, 0.62, uWet);
-       roughnessFactor = mix(roughnessFactor, 0.2, pool);`,
+       roughnessFactor = mix(roughnessFactor, 0.12, pool);`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-ground-pbr-v3'
+  mat.customProgramCacheKey = () => 'sanchar-ground-pbr-v4'
   return mat
 }
 
@@ -268,8 +357,10 @@ export function createStructureMaterial(uniforms: WorldUniforms): MeshStandardMa
     envMapIntensity: 0.48,
   })
   const grain = getMasonryGrain()
+  const detail = getDetail()
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain }
+    shader.uniforms.uDetail = { value: detail }
     bindSky(shader, uniforms)
     shader.vertexShader = 'varying vec3 vSancharWorldPos;\nvarying vec3 vSancharWorldNorm;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
@@ -284,27 +375,73 @@ export function createStructureMaterial(uniforms: WorldUniforms): MeshStandardMa
        vSancharWorldNorm = normalize(mat3(modelMatrix) * sancharWn + vec3(1e-5));
        #include <project_vertex>`,
     )
-    shader.fragmentShader = 'uniform sampler2D uGrain;\nuniform float uLamps;\nuniform float uLit;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\nvarying vec3 vSancharWorldNorm;\n' + shader.fragmentShader.replace(
+    shader.fragmentShader = 'uniform sampler2D uGrain;\nuniform float uLamps;\nuniform float uLit;\n' + DETAIL_GLSL + SKY_GLSL + 'varying vec3 vSancharWorldPos;\nvarying vec3 vSancharWorldNorm;\n' + shader.fragmentShader.replace('#include <normal_fragment_maps>', RELIEF_NORMAL).replace(
       '#include <color_fragment>',
       `#include <color_fragment>
        vec3 wn = abs(vSancharWorldNorm);
        vec2 triUv = wn.y > 0.65 ? vSancharWorldPos.xz : (wn.x > wn.z ? vSancharWorldPos.zy : vSancharWorldPos.xy);
-       float gFine = texture2D(uGrain, triUv * 0.16).r - 0.5;
-       float gMacro = texture2D(uGrain, triUv * 0.045 + vec2(0.42, 0.19)).r - 0.5;
        // Penggelapan halus di pangkal bangunan (contact AO) untuk bobot diorama yang lebih nyata.
        float groundAo = mix(0.84, 1.0, smoothstep(0.0, 1.35, vSancharWorldPos.y));
        float verticalWall = 1.0 - wn.y;
        float aoMix = mix(1.0, groundAo, verticalWall * 0.85);
        float isWindow = 1.0 - smoothstep(0.004, 0.012, distance(diffuseColor.rgb, vec3(0.0612, 0.0844, 0.0782)));
-       diffuseColor.rgb *= (1.0 + gFine * 0.11 + gMacro * 0.09) * aoMix * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.18 * uWet);`,
+       vec3 wp = vSancharWorldPos, bc = diffuseColor.rgb;
+       float wpx = length(fwidth(triUv));
+       float nearK = 1.0 - smoothstep(0.14, 0.42, wpx);
+       vec4 grit = detail(triUv * 2.6);
+       float fine = grit.r, med = fbm(triUv * 0.7 + 3.0), big = fbm(triUv * 0.21 + 9.0);
+       float redness = bc.r - bc.g, sHeight = 0.0;
+       bool glass = isWindow > 0.5;
+       if (glass) {
+         diffuseColor.rgb = mix(vec3(0.03, 0.042, 0.045), vec3(0.11, 0.145, 0.15), fract(triUv.y * 0.31));
+       } else if (bc.r > 0.95) {
+         diffuseColor.rgb = bc;
+       } else if (redness > 0.10 && wn.y > 0.2) {
+         // Genteng: baris bertumpuk, lengkung tiap keping, dan lumut.
+         float across = wn.x > wn.z ? wp.z : wp.x;
+         vec2 tq = vec2(across / 0.46, wp.y / max(0.25, sqrt(max(0.0, 1.0 - wn.y * wn.y))) / 0.56);
+         float row = floor(tq.y);
+         tq.x += mod(row, 2.0) * 0.5;
+         vec2 tf = fract(tq);
+         float id = texture2D(uDetail, (vec2(floor(tq.x), row) + 0.5) * 0.137).a;
+         float curve = sin(tf.x * 3.14159), lip = smoothstep(0.0, 0.2, tf.y);
+         diffuseColor.rgb = bc * mix(1.0, (0.74 + 0.5 * id) * (0.62 + 0.38 * lip) * (0.78 + 0.3 * curve), nearK) * (0.76 + 0.46 * med);
+         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.12, 0.075), 0.5 * smoothstep(0.52, 0.7, big + (med - 0.5) * 0.4));
+         sHeight = curve * 0.07 + (1.0 - tf.y) * 0.06;
+       } else if (redness > 0.045 && redness < 0.17 && bc.g < 0.24) {
+         // Kayu: serat memanjang.
+         float gr = fbm(vec2((wn.x > wn.z ? wp.z : wp.x) * 9.0 + wp.y * 0.6, wp.y * 1.7));
+         diffuseColor.rgb = bc * (0.56 + 0.86 * gr);
+         sHeight = gr * 0.03;
+       } else if (bc.g > 0.38 && bc.g < 0.80 && wn.y < 0.5) {
+         // Tembok plester: noda air, cipratan tanah, retak, dan bata yang terbuka.
+         float streak = fbm(vec2(triUv.x * 2.2, triUv.y * 0.22 + 9.0));
+         vec3 wall = bc * (0.8 + 0.3 * med) * (0.93 + 0.14 * fine);
+         wall *= mix(vec3(1.0), vec3(0.62, 0.58, 0.5), 0.75 * smoothstep(0.48, 0.72, streak));
+         wall = mix(wall, vec3(0.28, 0.215, 0.145), 0.6 * smoothstep(1.7, 0.0, wp.y + (med - 0.5) * 1.6));
+         float crack = smoothstep(0.012, 0.003, abs(fbm(triUv * 0.5 + 21.0) - 0.5)) * smoothstep(0.42, 0.6, big) * nearK;
+         vec2 bq = triUv / vec2(0.62, 0.26);
+         bq.x += mod(floor(bq.y), 2.0) * 0.5;
+         vec2 bf = fract(bq);
+         float mortar = max(step(bf.x, 0.08), step(bf.y, 0.16)) * nearK;
+         float peel = fbm(triUv * 0.36 + 5.0) + (fine - 0.5) * 0.1;
+         float hole = smoothstep(0.615, 0.635, peel), rim = smoothstep(0.585, 0.615, peel) * (1.0 - hole);
+         vec3 brick = mix(vec3(0.42, 0.185, 0.12) * (0.65 + 0.7 * texture2D(uDetail, (floor(bq) + 0.5) * 0.173).a), vec3(0.46, 0.42, 0.36), mortar);
+         diffuseColor.rgb = mix(wall * (1.0 - 0.25 * rim), brick * (0.75 + 0.4 * med), hole) * (1.0 - 0.6 * crack);
+         sHeight = fine * 0.02 - hole * (0.1 + 0.04 * mortar) - crack * 0.04;
+       } else {
+         diffuseColor.rgb = bc * (0.7 + 0.34 * med + 0.26 * fine);
+         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.6, 0.5), 0.5 * smoothstep(0.5, 0.7, big));
+         sHeight = fine * 0.05 + med * 0.05;
+       }
+       sHeight *= nearK;
+       diffuseColor.rgb *= aoMix * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.24 * uWet);`,
     ).replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
        // Panel surya biru & kaca jendela gelap mendapat pantulan specular lembut.
-       float isBluePanel = smoothstep(0.05, 0.16, diffuseColor.b - diffuseColor.r);
-       float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-       float isGlass = smoothstep(0.14, 0.07, lum) * (1.0 - abs(vSancharWorldNorm.y) * 0.6);
-       float gloss = max(isBluePanel * 0.72, isGlass * 0.58);
+       float isBluePanel = smoothstep(0.05, 0.16, bc.b - bc.r);
+       float gloss = max(isBluePanel * 0.8, glass ? 0.85 : 0.0);
        roughnessFactor = clamp(mix(roughnessFactor, 0.24, gloss), 0.2, 0.96) * (1.0 - 0.35 * uWet);`,
     ).replace(
       '#include <emissivemap_fragment>',
@@ -315,7 +452,7 @@ export function createStructureMaterial(uniforms: WorldUniforms): MeshStandardMa
        totalEmissiveRadiance += vec3(1.0, 0.66, 0.3) * isWindow * lit * uLamps * 1.15;`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-structure-pbr-v2'
+  mat.customProgramCacheKey = () => 'sanchar-structure-pbr-v3'
   return mat
 }
 
@@ -326,9 +463,10 @@ export function createStructureMaterial(uniforms: WorldUniforms): MeshStandardMa
 export function createFoliageMaterial(uniforms: WorldUniforms, swayStrength = 0.042): MeshStandardMaterial {
   const mat = new MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.84,
+    roughness: 0.78,
     metalness: 0.0,
     envMapIntensity: 0.36,
+    side: DoubleSide,
   })
   const grain = getGroundGrain()
   mat.onBeforeCompile = (shader) => {
@@ -358,37 +496,53 @@ export function createFoliageMaterial(uniforms: WorldUniforms, swayStrength = 0.
        vSancharWorldPos = sancharWp.xyz;
        #include <project_vertex>`,
     )
-    shader.fragmentShader = 'uniform sampler2D uGrain;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
+    // Daun dilihat dari dua sisi dengan normal tajuk yang sama, sehingga tidak ada daun yang tiba-tiba gelap.
+    shader.fragmentShader = 'uniform sampler2D uGrain;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n       normal = normalize(vNormal);').replace(
       '#include <color_fragment>',
       `#include <color_fragment>
        float leafTex = texture2D(uGrain, vSancharWorldPos.xz * 0.26 + vSancharWorldPos.y * 0.12).r - 0.5;
-       diffuseColor.rgb *= (1.0 + leafTex * 0.14) * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.2 * uWet);`,
+       float stand = texture2D(uGrain, vSancharWorldPos.xz * 0.013).r;
+       diffuseColor.rgb *= mix(vec3(0.86, 0.94, 0.8), vec3(1.12, 1.04, 0.88), smoothstep(0.35, 0.65, stand)) * (1.0 + leafTex * 0.4) * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.2 * uWet);`,
     )
   }
-  mat.customProgramCacheKey = () => `sanchar-foliage-pbr2-${swayStrength.toFixed(3)}`
+  mat.customProgramCacheKey = () => `sanchar-foliage-pbr3-${swayStrength.toFixed(3)}`
   return mat
 }
 
 /** Material kendaraan taktis (UGV, Multirotor, Fixed-wing) dengan pantulan satin dan panel surya mengilap. */
-export function createVehicleMaterial(): MeshStandardMaterial {
+export function createVehicleMaterial(dirt = 0): MeshStandardMaterial {
+  const detail = getDetail()
   const mat = new MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.46,
-    metalness: 0.12,
-    envMapIntensity: 0.85,
+    roughness: 0.42,
+    metalness: 0.1,
+    envMapIntensity: 0.95,
   })
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
+    shader.uniforms.uDetail = { value: detail }
+    shader.uniforms.uDirt = { value: dirt }
+    shader.vertexShader = 'varying vec3 vBody;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n       vBody = position;')
+    shader.fragmentShader = 'uniform float uDirt;\nvarying vec3 vBody;\n' + DETAIL_GLSL + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       vec3 paint = diffuseColor.rgb;
+       vec2 bp = vBody.xz + vBody.y * vec2(0.7, 0.4);
+       float splash = fbm(bp * 3.2), speck = fbm(bp * 11.0);
+       float low = smoothstep(1.05, 0.35, vBody.y + (splash - 0.5) * 0.9);
+       float mud = clamp(uDirt * (low + smoothstep(0.56, 0.75, splash) * 0.35) * (0.55 + 0.7 * speck), 0.0, 0.8);
+       diffuseColor.rgb = mix(paint * (0.94 + 0.12 * speck), vec3(0.31, 0.235, 0.15) * (0.65 + 0.7 * speck), mud);`,
+    ).replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
-       float isSolar = smoothstep(0.05, 0.15, diffuseColor.b - diffuseColor.r);
-       float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+       float isSolar = smoothstep(0.04, 0.1, paint.b - paint.r);
+       float lum = dot(paint, vec3(0.299, 0.587, 0.114));
        float isRubber = smoothstep(0.055, 0.025, lum);
        roughnessFactor = mix(roughnessFactor, 0.18, isSolar);
-       roughnessFactor = mix(roughnessFactor, 0.88, isRubber);`,
+       roughnessFactor = mix(roughnessFactor, 0.88, isRubber);
+       roughnessFactor = mix(roughnessFactor, 0.95, mud);`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-vehicle-pbr-v1'
+  mat.customProgramCacheKey = () => 'sanchar-vehicle-pbr-v2'
   return mat
 }
 

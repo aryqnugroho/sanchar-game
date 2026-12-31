@@ -1,4 +1,4 @@
-import { Mesh, MeshStandardMaterial, PlaneGeometry, type BufferGeometry } from 'three'
+import { Mesh, MeshStandardMaterial, PlaneGeometry } from 'three'
 import { createRng, type Rng } from '../core/rng'
 import type { Level, Structure } from '../world/level'
 import { tokens as t } from '../ui/theme'
@@ -216,14 +216,6 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
     m.box('#A98A65', s.x0 + 2, 0, s.z1 - 0.6, 1.2, 0.9, 1).box('#7F8C6B', s.x0 + 3.4, 0, s.z1 - 0.6, 1.3, 0.7, 1)
   },
 
-  mast(m, s) {
-    const { x, z } = mid(s)
-    m.box(t.rubble, x, 0, z, 1, 0.4, 1)
-    m.cylinder('#5C645E', x, 0.4, z, 0.08, 0.15, s.height - 0.4, 6)
-    for (const y of [3.4, 4.5, 5.5]) m.box('#F0EBDA', x, y, z, 1 - (y - 3.4) * 0.2, 0.1, 0.1).box('#F0EBDA', x, y + 0.14, z, 0.1, 0.1, 1 - (y - 3.4) * 0.2)
-    m.box('#C8584C', x, s.height - 0.2, z, 0.26, 0.2, 0.26)
-  },
-
   sensor(m, s) {
     const { x, z } = mid(s)
     m.disc('#DDCFA9', x, 0.08, z, 1.9, 10)
@@ -312,40 +304,4 @@ export function createStructure(s: Structure, level: Level, sharedMaterial: Mesh
   mesh.position.y = s.base ?? 0
   mesh.castShadow = mesh.receiveShadow = true
   return { structure: s, mesh, opacity: 1, fadingMat: null }
-}
-
-/** Kelapa, pohon rindang, dan pisang. Titik asal di pangkal batang. */
-export function treeGeometries(): BufferGeometry[] {
-  const palm = new Mesher()
-  for (let i = 0; i < 4; i++) palm.cylinder(i % 2 ? '#99835F' : '#8B7556', i * 0.13, i * 1.45, 0, 0.13 + (3 - i) * 0.02, 0.17 + (3 - i) * 0.03, 1.5, 6, { z: -0.09 })
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + (i % 2) * 0.2
-    const c = ['#7E9A55', '#6B8749', '#90A963'][i % 3]!
-    const [sx, sz] = [Math.sin(a), Math.cos(a)]
-    const p = (r: number, y: number, side: number) => [0.5 + sx * r + sz * side, 5.7 + y, sz * r - sx * side]
-    for (const flip of [1, -1]) palm.face(c, flip > 0
-      ? [...p(0, 0.1, 0), ...p(1.5, 0.45, 0.42), ...p(1.5, 0.45, -0.42), ...p(1.5, 0.45, -0.42), ...p(1.5, 0.45, 0.42), ...p(3.2, -0.75, 0)]
-      : [...p(0, 0.1, 0), ...p(1.5, 0.45, -0.42), ...p(1.5, 0.45, 0.42), ...p(1.5, 0.45, 0.42), ...p(1.5, 0.45, -0.42), ...p(3.2, -0.75, 0)])
-  }
-  for (const a of [0, 2, 4]) palm.blob('#8A6B3E', 0.5 + Math.sin(a) * 0.25, 5.5, Math.cos(a) * 0.25, 0.4, 0.45, 0.4)
-
-  const broad = new Mesher()
-    .cylinder(TIMBER, 0, 0, 0, 0.2, 0.32, 2.6, 6)
-    .blob('#7D9458', 0, 3.4, 0, 4, 2.9, 3.8)
-    .blob('#8FA566', -0.7, 4.4, 0.4, 2.8, 2.1, 2.7, { y: 0.7 })
-    .blob('#6E8650', 1, 3.1, 0.7, 2.5, 2, 2.4, { y: 1.6 })
-    .blob('#A0B476', -0.2, 5.2, -0.3, 1.7, 1.3, 1.6, { y: 0.3 })
-
-  const banana = new Mesher().cylinder('#A3A468', 0, 0, 0, 0.16, 0.26, 2.1, 6)
-  for (let i = 0; i < 7; i++) banana.add(new Mesher().box(i % 2 ? '#9DB861' : '#88A653', 0, 0, -0.8, 0.62, 0.05, 1.7, { x: 0.5 }).box('#93AF5A', 0, 0.42, -2.0, 0.5, 0.05, 1.1, { x: -0.4 }).build(), i % 2 ? '#9DB861' : '#88A653', 0, 2.1, 0, { y: (i / 7) * Math.PI * 2 })
-  return [palm.build(true), broad.build(true), banana.build(true)]
-}
-
-export function smallGeometries(): BufferGeometry[] {
-  return [
-    new Mesher().cylinder('#C1C98C', 0, 0, 0, 0, 0.13, 0.62, 4).cylinder('#AEBB79', 0.22, 0, 0.08, 0, 0.11, 0.46, 4, { z: -0.35 }).cylinder('#CCD099', -0.2, 0, 0.1, 0, 0.11, 0.48, 4, { z: 0.35 }).build(),
-    new Mesher().blob('#859C5F', 0, 0.45, 0, 1.6, 1.1, 1.4).blob('#99AD6E', 0.5, 0.35, 0.3, 1, 0.8, 1, { y: 0.8 }).build(true),
-    new Mesher().blob('#A8AB9F', 0, 0.16, 0, 0.9, 0.5, 0.7, { y: 0.5 }).blob('#969A8F', 0.45, 0.1, 0.2, 0.5, 0.3, 0.4).build(true),
-    new Mesher().cylinder('#9CAE68', 0, 0, 0, 0, 0.1, 0.42, 4).blob('#F2E9C9', 0, 0.44, 0, 0.2, 0.16, 0.2).cylinder('#A8B872', 0.26, 0, 0.14, 0, 0.1, 0.34, 4).blob('#E9C46F', 0.26, 0.36, 0.14, 0.17, 0.14, 0.17).build(),
-  ]
 }

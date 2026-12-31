@@ -12,13 +12,19 @@ import {
   createRiverWaterMaterial,
   createSeaWaterMaterial,
   createStructureMaterial,
+  createVehicleMaterial,
   createWorldUniforms,
 } from './materials'
 import { Mesher } from './mesher'
-import { canHide, createStructure, paintStructure, smallGeometries, treeGeometries, type BuiltStructure } from './models'
+import { smallGeometries, treeGeometries } from './foliage'
+import { contactShadows } from './contact'
+import { canHide, createStructure, paintStructure, type BuiltStructure } from './models'
+import { createRadioMast } from './yagi'
 
 const UP = new Vector3(0, 1, 0)
 const CHUNK_M = 130
+/** Arah antena posko saat UAV belum terbang. */
+const MAST_REST_YAW = -0.6
 
 interface Item extends Point { scale: number, turn: number }
 
@@ -31,6 +37,8 @@ export interface WorldModel {
   /** Menyelaraskan permukaan dan lampu desa dengan cuaca. Aman dipanggil tiap bingkai. */
   setAir(air: Atmosphere, rain: number, pxPerM: number): void
   update(timeS: number, calm: boolean): void
+  /** Memutar antena posko ke UAV. null mengembalikannya ke arah semula. Hanya tampilan. */
+  aimMast(at: { x: number, z: number } | null, dtMs: number, calm: boolean): void
   dispose(): void
 }
 
@@ -163,6 +171,7 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
   const layerMat = own(createGroundMaterial(uniforms, true))
   for (const [i, geometry] of createGround(level, strip).entries()) {
     const mesh = new Mesh(geometry, i && level.relief ? layerMat : groundMat)
+    mesh.renderOrder = 3 - i // setelah bangunan, lapisan teratas dahulu, supaya piksel yang tertutup tidak dihitung
     mesh.receiveShadow = true
     group.add(mesh)
   }
@@ -216,12 +225,16 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
 
   // Lampu penanda menara radio posko dan LED status tiap sensor lapangan agar dunia terasa hidup.
   const beacons: MeshBasicMaterial[] = []
+  const masts: Group[] = []
   const sensorLeds: { mat: MeshBasicMaterial, phase: number }[] = []
   for (const s of level.structures) {
     if (s.kind === 'mast') {
+      const mast = createRadioMast(s, own(createVehicleMaterial(0.25)))
+      group.add(mast.group)
+      masts.push(mast.head)
       const mat = own(new MeshBasicMaterial({ color: '#E85D4F' }))
-      const lamp = new Mesh(new SphereGeometry(0.22, 8, 6), mat)
-      lamp.position.set((s.x0 + s.x1) / 2, (s.base ?? 0) + s.height + 0.04, (s.z0 + s.z1) / 2)
+      const lamp = new Mesh(new SphereGeometry(0.13, 8, 6), mat)
+      lamp.position.set((s.x0 + s.x1) / 2, (s.base ?? 0) + s.height + 0.08, (s.z0 + s.z1) / 2)
       group.add(lamp)
       beacons.push(mat)
     } else if (s.kind === 'sensor') {
@@ -286,6 +299,14 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     group.add(mesh)
   }
 
+  const footprints = level.structures.filter((s) => !['trunk', 'grove', 'river', 'hill', 'rubble'].includes(s.kind))
+    .map((s) => ({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2, w: s.x1 - s.x0, d: s.z1 - s.z0, reach: Math.min(1.9, 0.5 + s.height * 0.16), power: 0.5 }))
+  const canopies = trees.map((p, i) => ({ x: p.x, z: p.z, w: 0.6 * p.scale, d: 0.6 * p.scale, reach: (i % 7 === 6 ? 1.2 : 1.8) * p.scale, power: 0.42 }))
+  const bushes = [...small[1]!, ...small[2]!].map((p) => ({ x: p.x, z: p.z, w: 0.5 * p.scale, d: 0.5 * p.scale, reach: 0.65 * p.scale, power: 0.4 }))
+  const { mesh: contact, material: contactMat } = contactShadows(level, [...footprints, ...canopies, ...bushes])
+  own(contactMat)
+  group.add(contact)
+
   const { glow, pools } = villageLights(level, group)
   if (glow) own(glow)
   if (pools) own(pools)
@@ -314,6 +335,15 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
       for (const led of sensorLeds) {
         const pulse = calm ? 0.85 : 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(timeS * 2.8 + led.phase))
         led.mat.color.setRGB(0.55 + 0.28 * pulse, 0.72 + 0.24 * pulse, 0.18 + 0.12 * pulse)
+      }
+    },
+    aimMast(at, dtMs, calm) {
+      for (const head of masts) {
+        const base = head.parent!.position
+        const want = at ? Math.atan2(base.x - at.x, base.z - at.z) : MAST_REST_YAW
+        const gap = Math.atan2(Math.sin(want - head.rotation.y), Math.cos(want - head.rotation.y))
+        const step = calm ? Math.PI : (dtMs / 1000) * 1.6
+        head.rotation.y += Math.max(-step, Math.min(step, gap))
       }
     },
     dispose() {
@@ -374,7 +404,7 @@ function gardens(level: Level, group: Group, material: Material, shape: BufferGe
 function basecampFlag(level: Level, group: Group, uniforms: ReturnType<typeof createWorldUniforms>, own: <T extends Material>(m: T) => T): void {
   const mast = level.structures.find((s) => s.kind === 'mast')
   if (!mast) return
-  const shape = new PlaneGeometry(2.4, 1.4, 10, 2).translate(1.25, 0, 0)
+  const shape = new PlaneGeometry(2.4, 1.4, 10, 4).translate(1.25, 0, 0)
   const [red, white] = [new Color('#D6453A'), new Color('#F6F3EA')]
   const y = shape.getAttribute('position')
   shape.setAttribute('color', new BufferAttribute(new Float32Array(Array.from({ length: y.count }, (_, i) => (y.getY(i) >= 0 ? red : white).toArray()).flat()), 3))
@@ -388,7 +418,7 @@ function basecampFlag(level: Level, group: Group, uniforms: ReturnType<typeof cr
   }
   material.customProgramCacheKey = () => 'sanchar-flag-v1'
   const flag = new Mesh(shape, material)
-  flag.position.set((mast.x0 + mast.x1) / 2, mast.height - 0.9, (mast.z0 + mast.z1) / 2)
+  flag.position.set((mast.x0 + mast.x1) / 2, mast.height - 2.3, (mast.z0 + mast.z1) / 2)
   flag.rotation.y = -0.45
   flag.castShadow = true
   group.add(flag)

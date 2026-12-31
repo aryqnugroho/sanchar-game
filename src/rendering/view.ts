@@ -370,6 +370,7 @@ export class GameView {
     const calm = this.reducedMotion()
     this.elapsedS += (dtMs || 0) / 1000
     world.update(this.elapsedS, calm)
+    world.aimMast(s.uav.airborne ? air : null, dtMs || 0, calm)
     this.setAir(s.timeMs, dtMs || 0, this.flash)
     const pxPerM = this.renderer.getPixelRatio() / this.unitsPerPx
     world.setAir(this.air, this.smoothRain, pxPerM)

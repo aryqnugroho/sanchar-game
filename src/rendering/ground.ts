@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { createRng } from '../core/rng'
 import { getLevelTerrainHazards } from '../world/fissures'
-import { heightAt } from '../world/relief'
+import { heightAt, slopeAt } from '../world/relief'
 import { distanceToPolyline, type Area, type Level, type Point } from '../world/level'
 import { tokens as t } from '../ui/theme'
 import { Mesher } from './mesher'
@@ -91,6 +91,13 @@ class Faces {
     for (let i = 0; i < 3; i++) this.colors.push(c.r * k, c.g * k, c.b * k)
   }
 
+  /** Bidang dengan warna halus antartitik. */
+  soft(colors: readonly Color[], ...p: number[]): void {
+    if (this.level.relief) for (let i = 0; i < 9; i += 3) p[i + 1] = drape(this.level, p[i]!, p[i + 1]!, p[i + 2]!)
+    this.positions.push(...p)
+    for (const c of colors) this.colors.push(c.r, c.g, c.b)
+  }
+
   /** Pita mengikuti jalur. offset menggeser dari sumbu, rough membuat tepi tidak rata, taper menipis di ujung. */
   ribbon(path: Point[], offset: number, width: number, y: number, color: string, rough = 0, vary = 0.03, taper = false): void {
     const c = new Color(color)
@@ -124,11 +131,21 @@ class Faces {
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.positions), 3))
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.colors), 3))
     g.computeVertexNormals()
+    // Di bukit normal diambil dari bentuk analitiknya, jadi lereng tampak membulat dan tidak bersegi.
+    if (this.level.relief) {
+      const [p, n] = [g.getAttribute('position'), g.getAttribute('normal')]
+      for (let i = 0; i < p.count; i++) {
+        if (heightAt(this.level, p.getX(i), p.getZ(i)) <= 0) continue
+        const s = slopeAt(this.level, p.getX(i), p.getZ(i))
+        const l = Math.hypot(s.x, 1, s.z)
+        n.setXYZ(i, -s.x / l, 1 / l, -s.z / l)
+      }
+    }
     return g
   }
 }
 
-/** Padang low-poly. Warna tiap bidang mengikuti derau dan kedekatan dengan jalan. */
+/** Padang rumput. Warna tiap titik mengikuti derau dan kedekatan dengan jalan, lalu menyatu halus antarbidang. */
 function meadow(level: Level): BufferGeometry {
   const f = new Faces(level)
   const n = level.size
@@ -138,7 +155,6 @@ function meadow(level: Level): BufferGeometry {
   const palette = ['#A9B77A', t.grass, '#9BAC70', '#C3C593', '#8B9E68'].map((c) => new Color(c))
   const dry = new Color('#CDBF92')
   const far = new Color('#7F9267')
-  const shade = new Color()
   const grassy = new Color('#CBD08F')
   const soil = new Color('#A08A5E')
   const roadBounds = level.roads.map((road) => {
@@ -160,33 +176,38 @@ function meadow(level: Level): BufferGeometry {
     refine(p, a, c, depth - 1, draw); refine(a, q, b, depth - 1, draw); refine(c, b, r, depth - 1, draw); refine(a, b, c, depth - 1, draw)
   }
   const hilly = (a: Point) => level.relief?.some((m) => ((a.x - m.x) / (m.rx + cell * 1.5)) ** 2 + ((a.z - m.z) / (m.rz + cell * 1.5)) ** 2 < 1) ?? false
+  /** Titik dipakai bersama beberapa bidang, jadi warnanya dihitung sekali saja. */
+  const tints = new Map<string, Color>()
+  const tint = ({ x, z }: Point): Color => {
+    const key = `${x.toFixed(2)},${z.toFixed(2)}`
+    const known = tints.get(key)
+    if (known) return known
+    const band = noise(x / 46, z / 46, 11) * 3 + noise(x / 13, z / 13, 12) * 1.1 - 0.1
+    const k = Math.max(0, Math.min(3.99, band))
+    const shade = palette[Math.floor(k)]!.clone().lerp(palette[Math.floor(k) + 1]!, k % 1)
+    const out = Math.max(-x, -z, x - n, z - n, 0)
+    // Di ujung terluar warnanya seragam, menyatu dengan warna latar saat peta dilihat dari jauh.
+    if (out > 0) shade.lerp(far, Math.min(0.75, 0.35 + out / 90) + 0.25 * Math.max(0, Math.min(1, (out - 90) / 70)))
+    else {
+      let near = Infinity
+      for (const rb of roadBounds) {
+        if (x < rb.x0 || x > rb.x1 || z < rb.z0 || z > rb.z1) continue
+        near = Math.min(near, distanceToPolyline({ x, z }, rb.road.points) - rb.road.width / 2)
+      }
+      if (near < 6) shade.lerp(dry, 0.55 * (1 - Math.max(0, near) / 6))
+    }
+    const h = heightAt(level, x, z)
+    if (h > 0) {
+      const s = slopeAt(level, x, z)
+      shade.lerp(grassy, Math.min(0.42, h / 60)).lerp(soil, Math.min(0.5, Math.hypot(s.x, s.z) * 1.1))
+    }
+    tints.set(key, shade)
+    return shade
+  }
   const vertex = (i: number, j: number): Point => ({ x: (i + (hash(i, j, 1) - 0.5) * 0.7) * cell, z: (j + (hash(i, j, 2) - 0.5) * 0.7) * cell })
   for (let i = from; i < to; i++) for (let j = from; j < to; j++) {
     const [a, b, c, d] = [vertex(i, j), vertex(i + 1, j), vertex(i, j + 1), vertex(i + 1, j + 1)]
-    const paint = (p: Point, q: Point, r: Point) => {
-      const x = (p.x + q.x + r.x) / 3
-      const z = (p.z + q.z + r.z) / 3
-      const band = noise(x / 46, z / 46, 11) * 3 + noise(x / 13, z / 13, 12) * 1.1 - 0.1
-      const k = Math.max(0, Math.min(3.99, band))
-      shade.copy(palette[Math.floor(k)]!).lerp(palette[Math.floor(k) + 1]!, k % 1)
-      const out = Math.max(-x, -z, x - n, z - n, 0)
-      // Di ujung terluar warnanya seragam, menyatu dengan warna latar saat peta dilihat dari jauh.
-      if (out > 0) shade.lerp(far, Math.min(0.75, 0.35 + out / 90) + 0.25 * Math.max(0, Math.min(1, (out - 90) / 70)))
-      else {
-        let near = Infinity
-        for (const rb of roadBounds) {
-          if (x < rb.x0 || x > rb.x1 || z < rb.z0 || z > rb.z1) continue
-          near = Math.min(near, distanceToPolyline({ x, z }, rb.road.points) - rb.road.width / 2)
-        }
-        if (near < 6) shade.lerp(dry, 0.55 * (1 - Math.max(0, near) / 6))
-      }
-      const h = heightAt(level, x, z)
-      if (h > 0) {
-        const steep = Math.max(...[p, q, r].map((v) => heightAt(level, v.x, v.z))) - Math.min(...[p, q, r].map((v) => heightAt(level, v.x, v.z)))
-        shade.lerp(grassy, Math.min(0.42, h / 60)).lerp(soil, Math.min(0.5, (steep / (cell / 4)) * 0.55))
-      }
-      f.tri(shade, 1 + (hash(Math.round(x * 7), Math.round(z * 7), 4) - 0.5) * 0.09 * (out > 0 ? Math.max(0, 1 - out / 160) : 1), p.x, 0, p.z, q.x, 0, q.z, r.x, 0, r.z)
-    }
+    const paint = (p: Point, q: Point, r: Point) => f.soft([tint(p), tint(q), tint(r)], p.x, 0, p.z, q.x, 0, q.z, r.x, 0, r.z)
     const depth = hilly(a) ? (cell > 6 ? 2 : 1) : 0
     refine(a, c, b, depth, paint)
     refine(b, c, d, depth, paint)

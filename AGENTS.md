@@ -1,6 +1,6 @@
 # SANCHAR • Panduan kerja agent
 
-Versi 1.3 · Every Signal Matters.
+Versi 1.5.1 · Every Signal Matters.
 
 ## Mulai di sini
 
@@ -50,6 +50,15 @@ Permintaan terbaru pengguna mengatur hasil yang diinginkan. PRD mengatur scope, 
 - Jangan mengubah ambang RF demi skor, menambahkan nilai palsu, menghapus assertion, atau menandai tes dilewati sebagai lulus. Label SIMULATED · SYNTHETIC tetap tampil.
 - Dependency baru harus memiliki kebutuhan nyata, ukuran, dan lisensi yang diketahui. Tanpa CDN saat runtime. Bila sumber eksternal memang diperlukan, sesuaikan CSP di vite.config.ts.
 - Perbarui dokumen yang berubah, jangan membuat salinan atau laporan baru per langkah.
+
+## Uji tertunda
+
+Commit rilis 1.5.1 di-push tanpa pengujian akhir atas permintaan pengguna. Kerjakan daftar ini, laporkan hasilnya, lalu hapus bagian ini.
+
+- [ ] Jalankan `npm run typecheck`, `npm test`, dan `npm run test:e2e` pada isi commit. Kode visualnya lulus sebelum nomor versi dan baris About ditambahkan: 184 uji unit, 46 dari 49 uji browser.
+- [ ] Tiga uji di tests/e2e/play.spec.ts (T08, T11, T12 dengan keyboard, T08 potret, dan cache keyboard) gagal saat tiga worker berbagi GPU, juga pada kode sebelum 1.5.1. Satu per satu ketiganya lulus. Ulangi dengan `npx playwright test --workers=1`. Jangan menghapus assertion.
+- [ ] Periksa layar About di desktop dan ponsel: nomor 1.5.1, baris New in 1.5.1, tanpa teks terpotong.
+- [ ] Ukur kelancaran di ponsel fisik pada High, Medium, dan Low.
 
 ## Syarat selesai
 

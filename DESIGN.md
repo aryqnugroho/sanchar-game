@@ -1,6 +1,6 @@
 # SANCHAR • Sistem visual, bahasa dan audio
 
-Versi 1.3 · Every Signal Matters. · Berlaku untuk web PC (lanskap) dan ponsel (potret dan lanskap).
+Versi 1.5.1 · Every Signal Matters. · Berlaku untuk web PC (lanskap) dan ponsel (potret dan lanskap).
 
 ## 1. Identitas dan komposisi
 
@@ -36,7 +36,7 @@ Definisikan satu sumber token tema. Gunakan CSS custom properties untuk HUD dan 
 
 Gunakan kamera orthographic dengan pandangan tetap yang diputar 30° dari utara. Panah N di minimap dan peta menunjukkan arahnya. Sudut turun UGV 52°, multirotor 60°, fixed-wing 65°, peta 90°. Lebar tampilan awal 64/120/260 m pada 16:9. Pertahankan rentang sisi terpendek pada semua rasio, termasuk potret. Gunakan target halus dengan waktu respons sekitar 150 ms. Kamera melihat ke depan dan sedikit melebar sesuai kelajuan. Peralihan kendaraan 600 ms ease-in-out tanpa layar hitam. Reduced Motion menghilangkan perpindahan interpolasi, guncangan dan parallax.
 
-Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL `RoomEnvironment`, tekstur prosedural ruang-dunia pada tanah/bangunan/dedaunan, bayangan lunak (`PCFShadowMap`), dan bayangan kontak lembut di bawah UGV maupun nadir UAV. Gunakan satu arah matahari untuk semua objek. Turunkan detail bayangan sebelum mengurangi keterbacaan kendaraan. Atmosfer berkabut tipis hanya untuk latar jauh. Hindari bloom di HUD. Sungai mengalir animasi ke hilir, laut berombak ke pantai, dan genangan air mengilap dengan riak organik sehingga tidak pernah tersamarkan sebagai jalan.
+Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL `RoomEnvironment`, tekstur prosedural ruang-dunia pada tanah/bangunan/dedaunan, bayangan lunak (`PCFShadowMap`), dan bayangan kontak lembut di bawah UGV, nadir UAV, bangunan, pohon, semak, dan batu. Bayangan kontak tetap ada pada grafis Low yang tidak memakai shadow map. Genteng, bata yang terbuka, noda tembok, rumput, dan kerikil berasal dari satu tekstur derau yang dibuat saat muat. Detailnya memudar menurut ukuran piksel di tanah, sehingga tidak berkilau saat kamera menjauh. Gunakan satu arah matahari untuk semua objek. Turunkan detail bayangan sebelum mengurangi keterbacaan kendaraan. Atmosfer berkabut tipis hanya untuk latar jauh. Hindari bloom di HUD. Sungai mengalir animasi ke hilir, laut berombak ke pantai, dan genangan air mengilap dengan riak organik sehingga tidak pernah tersamarkan sebagai jalan.
 
 **Waktu dan cuaca.** Tetes hujan menempati dunia dan jatuh sejajar. Arahnya mengikuti angin perlahan, sehingga zoom kamera dan embusan sesaat tidak membuat tirai hujan berayun. Sunset memakai cahaya jingga rendah dengan bayangan panjang, malam biru dengan batas cahaya minimum agar jalan terbaca tanpa lampu, sunrise dari ungu ke emas dengan kabut lembah. Lampu UGV, lampu navigasi dan sorot UAV, suar node, posko, lentera, dan jendela menyala menurut kegelapan. Tepi cahaya selalu memudar, tanpa cakram bertepi keras. Hujan menampilkan garis hujan, percikan, tanah basah, dan riak. Kilat berupa satu pudaran tanpa kedipan berulang, dan Reduced Motion meniadakannya. HUD menampilkan cuaca dan panah angin menurut arah layar, hanya bila misi memilikinya.
 
@@ -46,7 +46,7 @@ Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL 
 | Multirotor | Empat lengan dan bayangan rotor | Pitch ringan ketika berakselerasi, bayangan kontak nadir menandai posisi horizontal, pusaran angin rotor (downwash shader + hembusan melingkar) terbatas di bawah 20 m AGL atas tanah, sawah, atau air |
 | Fixed-wing | Sayap panjang dan ekor jelas | Bank mengikuti kurva belok, jejak ujung sayap tipis saat melaju cepat atau menikung, lintasan proyeksi ketika loiter |
 | Sensor | Tiang pendek dengan badge N1/N2/N3 dan LED aktif | Satu pulsa pada paket valid pertama |
-| Posko | Tenda, tiang radio berkedip, dan pad dengan tanda yang tegas | Lingkar pendekatan hanya muncul saat relevan |
+| Posko | Tenda, menara kisi dengan dua antena Yagi dan lampu berkedip, serta pad dengan tanda yang tegas | Antena berputar mengikuti UAV yang terbang. Arah ini hanya tampilan: link posko tetap aturan skenario di GDD §5.4. Lingkar pendekatan hanya muncul saat relevan |
 
 Detail kehidupan ambient ringan (burung, dedaunan tertiup angin, bayangan awan, asap dapur, bendera posko, dan kunang-kunang malam) aktif di seluruh peta saat Reduced Motion nonaktif.
 

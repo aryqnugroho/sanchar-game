@@ -48,12 +48,15 @@ Diperbarui 31 Desember 2026. Regresi terakhir mencakup 176/176 uji unit dan 49/4
 | UX-2 | DONE | Umpan balik pemain 31 Desember 2026. Menu gelap transparan di atas dunia hidup, briefing sebagai peta misi interaktif dengan saran rute, peta dan telemetri terbuka sambil mengemudi, kendaraan lebih cepat dengan Boost dan drift, skor v2. Uji drive, route, shell, dan play. Penilaian rasa berkendara oleh pemain belum dilakukan |
 | V1.3 | DONE | M06–M10, bukit, waktu, cuaca, dan pemilih suasana Training. tests/unit/terrain.test.ts, sectors.test.ts, baseline.test.ts, T15 dan T08 cuaca di browser. Rasa berkendara, keterbacaan malam di ponsel fisik, dan suara hujan belum dinilai manusia |
 | V1.3 poles | DONE | Hujan bersel tetap yang tidak berayun bersama zoom dan embusan, latar Title acak dengan silang pudar, layar muat dengan rantai sinyal dan kiat. tests/unit/preview.test.ts dan shell di browser. Pemuatan adegan 1 km menahan utas utama sampai 1,3 detik di balik gambar diam |
+| V1.5.1 visual | DONE | Tekstur permukaan, bayangan kontak, tanaman dan bodi kendaraan berdetail, serta menara Yagi posko, menyamai video promosi. Murni tampilan: collider, RF, energi, dan skor tidak berubah. tests/unit/visuals.test.ts. Belum dinilai di ponsel fisik |
 | D00 | TODO | Perlu pemilihan scope baru |
 | AUDIT 1–4 | DONE | Audit A01–A07 pada versi 0.1.0: geometri UAV, status tujuan dan paket, ringkasan hop, Title, Briefing, ikon resmi. Uji vehicles, status, dan shell |
 
 Kinerja M01 selama 10 detik, Chromium di komputer pengembang: menu dan mengemudi dengan panel telemetri median 16,7 ms, p95 16,9 ms pada 1280×720. Pada emulasi 390×844 skala 2 median 16,7 ms, p95 17,1 ms di menu dan 33,3 ms saat mengemudi dengan telemetri terbuka. Unduhan JS 1,86 MB gzip.
 
 Versi 1.3, 6 detik mengemudi pada 1280×720, Intel UHD 620, grafis High: median 16,7 ms di M01 dan M06–M10. p95 16,8–17,0 ms, kecuali M10 33,3 ms.
+
+Versi 1.5.1, 1 Januari 2027, komputer yang sama. Dengan vsync, 5 detik mengemudi pada grafis High: median 16,7 ms di M01, M07, dan M10, p95 16,8 ms kecuali M10 33,3 ms. Biaya CPU+GPU per bingkai dengan sinkronisasi paksa, sebelum → sesudah: M01 High 14,7 → 16,8 ms, M10 High 18,0 → 20,6 ms, emulasi ponsel 390×844 Medium 12,2 → 14,4 ms, dan Low 7,0 → 8,2 ms.
 
 ## Berikutnya
 

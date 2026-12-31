@@ -121,6 +121,7 @@ export const desc = {
   ackNote: 'Posko sudah mencatat laporan terakhir meskipun konfirmasinya belum tiba di UAV.',
   failedNote: 'Skor berikut hanya untuk evaluasi dan tidak diberi peringkat.',
   about: 'SANCHAR adalah permainan simulasi tentang jaringan komunikasi darurat dengan sensor, UGV, dan UAV. Wilayah, data sensor, dan nilai radio di sini fiktif. Permainan ini tidak terhubung dengan perangkat sungguhan dan tidak mengirim data ke mana pun.',
+  aboutNew: 'Permukaan bertekstur, bayangan di kaki objek, serta tanaman dan kendaraan yang lebih detail. Menara Yagi di posko kini mengarah ke UAV.',
   aboutAudio: 'Musik dan efek suara dibuat langsung oleh program permainan.',
   aboutLibraries: 'Dibangun dengan Three.js dan Rapier. Huruf Inter dan JetBrains Mono memakai lisensi SIL OFL 1.1.',
   unsupported: 'Browser ini tidak mendukung WebGL 2. Gunakan Chrome, Edge, atau Safari versi terbaru dan aktifkan akselerasi perangkat keras.',
