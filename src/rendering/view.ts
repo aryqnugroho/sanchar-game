@@ -17,6 +17,7 @@ import { atmosphereAt, cloneAtmosphere, lerpAtmosphere, type Atmosphere } from '
 import { AmbientLife, CoverageLayer, DOWNWASH_MAX_AGL, Dust, GroundRing, ImpactBurst, LinkBeam, PaddySpray, Pulse, RotorDownwash, SkidMarks, SpeedRibbon, WaterSplash, setGround, type ImpactMaterial, type LinkQuality } from './effects'
 import { Lamps } from './lights'
 import { getContactShadowTexture } from './materials'
+import { AutoResolution } from './resolution'
 import { createUavModel, createUgv, spinRotors, type UavModel } from './vehicles'
 import { WeatherFx } from './weather-fx'
 import { createWorld, type WorldModel } from './world'
@@ -110,6 +111,9 @@ export class GameView {
   private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 }
   private smoothInsets: Insets = { left: 0, right: 0, top: 0, bottom: 0 }
   private quality: Graphics = 'High'
+  private resolution = new AutoResolution()
+  /** false menahan resolusi penuh, dipakai alat ukur kinerja. */
+  autoResolution = true
 
   private beams = {
     wifi: [1, 2, 3].map(() => new LinkBeam(this.scene, 'wifi')),
@@ -273,6 +277,7 @@ export class GameView {
 
   setQuality(quality: Graphics): void {
     this.quality = quality
+    this.resolution.reset()
     const { shadow, shadowRadius } = QUALITY[quality]
     this.renderer.shadowMap.enabled = this.sun.castShadow = shadow > 0
     this.sun.shadow.mapSize.set(shadow || 1, shadow || 1)
@@ -290,7 +295,7 @@ export class GameView {
     const w = this.canvas.clientWidth || innerWidth
     const h = this.canvas.clientHeight || innerHeight
     this.size = { w, h }
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[this.quality].ratio))
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY[this.quality].ratio) * this.renderScale)
     this.renderer.setSize(w, h, false)
   }
 
@@ -338,6 +343,7 @@ export class GameView {
     const { snapshot: s, previous: p, alpha, dtMs } = f
     const { level, world, uav } = this
     if (!level || !world || !uav) return
+    if (this.autoResolution && this.resolution.push(dtMs)) this.resize()
     const now = f.run.poses()
     const teleported = Math.hypot(now.ugv.x - p.ugv.x, now.ugv.z - p.ugv.z) > 15
     if (teleported) {
@@ -852,6 +858,8 @@ export class GameView {
     this.tmpP.set(p.x, height + (absolute ? 0 : this.groundAt(p)), p.z).project(this.camera)
     return { x: ((this.tmpP.x + 1) / 2) * this.size.w, y: ((1 - this.tmpP.y) / 2) * this.size.h }
   }
+
+  get renderScale(): number { return this.autoResolution ? this.resolution.scale : 1 }
 
   get stats() { return this.renderer.info.render }
 }

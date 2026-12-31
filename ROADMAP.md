@@ -27,7 +27,7 @@ Setiap tiket harus memiliki kondisi awal, hasil teramati dan bukti pengujian. Gu
 
 ## Status
 
-Diperbarui 1 Januari 2027 pada kode 1.5.1. 186/186 uji unit lulus. Uji browser: 45 dari 46 lulus dengan tiga worker, dan tiga uji peka GPU lulus dengan satu worker. T02 gagal pada putaran tiga worker karena permainan terjeda, lalu lulus 2 dari 2 dengan satu worker. T13 pernah satu kali tertahan di TAKEOFF pada regresi 31 Desember 2026, sebabnya belum diketahui, dan kali ini lulus. Layar About diperiksa pada 1280×720, 390×844, dan 360×640. Semua di Chromium dengan emulasi layar dan sentuhan. Typecheck dan build lulus.
+Diperbarui 1 Januari 2027 pada kode 1.5.2. 190/190 uji unit dan 49/49 uji browser lulus: 45 dengan tiga worker, dan empat uji mengemudi yang peka GPU dengan satu worker. T13 pernah satu kali tertahan di TAKEOFF pada regresi 31 Desember 2026, sebabnya belum diketahui, dan kali ini lulus. Layar About diperiksa pada 1280×720, 390×844, dan 360×640. Semua di Chromium dengan emulasi layar dan sentuhan. Typecheck dan build lulus.
 
 | Tiket | Status | Bukti |
 |---|---|---|
@@ -49,6 +49,7 @@ Diperbarui 1 Januari 2027 pada kode 1.5.1. 186/186 uji unit lulus. Uji browser: 
 | V1.3 | DONE | M06–M10, bukit, waktu, cuaca, dan pemilih suasana Training. tests/unit/terrain.test.ts, sectors.test.ts, baseline.test.ts, T15 dan T08 cuaca di browser. Rasa berkendara, keterbacaan malam di ponsel fisik, dan suara hujan belum dinilai manusia |
 | V1.3 poles | DONE | Hujan bersel tetap yang tidak berayun bersama zoom dan embusan, latar Title acak dengan silang pudar, layar muat dengan rantai sinyal dan kiat. tests/unit/preview.test.ts dan shell di browser. Pemuatan adegan 1 km menahan utas utama sampai 1,3 detik di balik gambar diam |
 | V1.5.1 visual | DONE | Tekstur permukaan, bayangan kontak, tanaman dan bodi kendaraan berdetail, serta menara Yagi posko, menyamai video promosi. Murni tampilan: collider, RF, energi, dan skor tidak berubah. tests/unit/visuals.test.ts. Belum dinilai di ponsel fisik |
+| V1.5.2 | DONE | Resolusi otomatis saat bingkai terlewat, tests/unit/resolution.test.ts, dan teks statistik kunjungan di README serta About. Belum dinilai di ponsel fisik |
 | D00 | TODO | Perlu pemilihan scope baru |
 | AUDIT 1–4 | DONE | Audit A01–A07 pada versi 0.1.0: geometri UAV, status tujuan dan paket, ringkasan hop, Title, Briefing, ikon resmi. Uji vehicles, status, dan shell |
 
@@ -60,12 +61,13 @@ Versi 1.5.1, 1 Januari 2027, komputer yang sama. Dengan vsync, 5 detik mengemudi
 
 Pengukuran ulang 1 Januari 2027 dengan [measure-frame.mjs](.claude/skills/sanchar-game-dev/scripts/measure-frame.mjs), kode sebelum 1.5.1 → 1.5.1, median biaya per bingkai: M01 High 15,6 → 15,4 ms, M10 High 18,3 → 20,8 ms, emulasi ponsel M10 Medium 16,1 → 17,5 ms, dan M01 Low 7,0 → 7,5 ms. Median vsync 16,7 ms di semua skenario. p95 33 ms hanya di M10 High, sama seperti sebelum 1.5.1. Tepat setelah uji browser 12 menit, kemungkinan karena komputer panas, M01 High dan M10 Medium ikut mencapai p95 33 ms, sehingga cadangan pada High dan Medium tipis. Biaya terbesar ada pada jumlah piksel dikali shader, bukan geometri atau JavaScript.
 
+Versi 1.5.2, 1 Januari 2027, M10 High 1280×720 dalam satu sesi: dengan resolusi otomatis 60 fps tanpa bingkai terlewat setelah dua detik pertama, pada skala 0,72 lalu 0,85. Dengan resolusi ditahan penuh 47–55 fps dan 9–27% bingkai terlewat.
+
 ## Berikutnya
 
 1. Uji dengar manusia dengan headphone dan speaker ponsel (B06), lalu sesi lima menit di ponsel fisik dan uji lima pemain baru (B07). Catat berapa pemain yang menyelesaikan First Signal tanpa bantuan dalam 15 menit dan dapat membedakan CACHED dari DELIVERED.
 2. Minta pemain menilai laju, Boost, dan drift. Angkanya ada di src/vehicles.
-3. Putuskan apakah resolusi boleh turun otomatis saat bingkai melewati 16,7 ms. Itu penghematan paling efektif untuk M10 High, tetapi gambar sesaat lebih lembut.
-4. Kumpulkan data lapangan yang disebut di [RF_MODEL.md](RF_MODEL.md) untuk membuka C04.
+3. Kumpulkan data lapangan yang disebut di [RF_MODEL.md](RF_MODEL.md) untuk membuka C04.
 
 ## Sebelum rilis
 

@@ -27,3 +27,6 @@ tools/calibration/report.json
 *.key
 *.p12
 ota_key*
+
+.vercel
+.env*

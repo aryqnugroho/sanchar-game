@@ -128,7 +128,7 @@ Misi berikutnya terbuka setelah misi sebelumnya selesai.
 
 Skor 0 sampai 100 dihitung dari kelengkapan (40%), kebaruan laporan (20%), kualitas komunikasi (15%), efisiensi (15%), dan keselamatan (10%). Peringkat tertinggi adalah S.
 
-Progres, skor terbaik, dan pengaturan hanya tersimpan di browser Anda (IndexedDB). Gim tidak mengirim data ke mana pun. Hapus lewat **Settings → Reset Progress**. Data sesi dapat diunduh sebagai JSON atau CSV dari laporan misi.
+Progres, skor terbaik, dan pengaturan hanya tersimpan di browser Anda (IndexedDB). Gim tidak mengirimnya ke mana pun. Hapus lewat **Settings → Reset Progress**. Data sesi dapat diunduh sebagai JSON atau CSV dari laporan misi.
 
 ## Menerbitkan ke web
 
@@ -148,7 +148,9 @@ Unggah **isi folder `dist/`** ke hosting statis mana pun, seperti GitHub Pages, 
 
 Paket ini bisa ditaruh di subfolder karena semua alamat asetnya relatif. Gunakan HTTPS.
 
-**Keamanan paket:** gim tidak memakai backend, kunci API, pelacak, atau CDN. Halaman produksi memasang Content Security Policy yang menolak skrip dan koneksi dari luar. Bila hosting mendukung header kustom, tambahkan `X-Content-Type-Options: nosniff` dan `Content-Security-Policy: frame-ancestors 'self'`, karena keduanya tidak bisa dipasang dari HTML. Jangan menerbitkan `dist-test/`, yang memuat kait pengujian.
+**Statistik kunjungan:** situs yang diterbitkan di Vercel memuat [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy), yang mencatat kunjungan halaman secara anonim dan tanpa cookie. Progres, skor, dan data misi tidak ikut dikirim. Skrip ini tidak dimuat di localhost. Di hosting lain skripnya tidak ditemukan, dan gim tetap berjalan. Hapus pemanggilan `inject` di src/boot.ts bila tidak diperlukan.
+
+**Keamanan paket:** gim tidak memakai backend, kunci API, atau CDN. Halaman produksi memasang Content Security Policy yang menolak skrip dan koneksi dari luar. Bila hosting mendukung header kustom, tambahkan `X-Content-Type-Options: nosniff` dan `Content-Security-Policy: frame-ancestors 'self'`, karena keduanya tidak bisa dipasang dari HTML. Jangan menerbitkan `dist-test/`, yang memuat kait pengujian.
 
 ## Pengembangan
 
@@ -190,6 +192,7 @@ Dokumen lanjutan:
 | Gejala | Solusi |
 |---|---|
 | Pesan browser tidak didukung | Aktifkan akselerasi perangkat keras di pengaturan browser, atau perbarui browser |
+| Dunia 3D sesaat lebih lembut | Normal. Resolusi turun otomatis saat perangkat terbebani, lalu pulih |
 | Gerakan tersendat | Turunkan **Settings → Graphics** dan tutup tab lain yang berat |
 | Tidak ada suara | Klik layar sekali. Browser baru mengizinkan suara setelah interaksi. Periksa juga **Mute** |
 | Gim terjeda sendiri | Normal saat jendela kehilangan fokus. Tekan **Resume** |

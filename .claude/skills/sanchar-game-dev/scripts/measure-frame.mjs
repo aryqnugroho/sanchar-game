@@ -4,7 +4,7 @@
 //   node .claude/skills/sanchar-game-dev/scripts/measure-frame.mjs dist-test [folder-build-pembanding]
 //
 // vsync : jarak antarbingkai selama mengemudi, yang dirasakan pemain.
-// cost  : CPU+GPU per bingkai dengan sinkronisasi paksa (readPixels). Pakai ini untuk membandingkan build,
+// cost  : CPU+GPU per bingkai pada resolusi penuh dengan sinkronisasi paksa (readPixels). Pakai ini untuk membandingkan build,
 //         karena vsync menyembunyikan perbedaan selama bingkai masih di bawah 16,7 ms.
 // Skenario berjalan berurutan. Menjalankannya paralel membuat halaman berebut GPU dan angkanya tidak berarti.
 import { createReadStream, existsSync } from 'node:fs'
@@ -96,7 +96,8 @@ async function measure(browser, url, { mission, graphics, device }) {
     return page.evaluate(() => window.__probe.frames)
   }
   const free = await sample(false, VSYNC_MS)
-  const { calls, triangles } = await page.evaluate(() => window.__sancharTest.stats())
+  const { calls, triangles, renderScale = 1 } = await page.evaluate(() => window.__sancharTest.stats())
+  await page.evaluate(() => window.__sancharTest.fullResolution?.())
   const forced = await sample(true, COST_MS)
   const mode = await page.evaluate(() => window.__sancharTest.mode())
   const gpu = await page.evaluate(() => {
@@ -113,7 +114,7 @@ async function measure(browser, url, { mission, graphics, device }) {
       'vsync p50': ms(quantile(gaps, 0.5)), 'vsync p95': ms(quantile(gaps, 0.95)), 'vsync max': ms(Math.max(...gaps)),
       'cost p50': ms(quantile(forced.map((f) => f.cost), 0.5)), 'cost p95': ms(quantile(forced.map((f) => f.cost), 0.95)),
       'js p50': ms(quantile(free.map((f) => f.cpu), 0.5)), 'js p95': ms(quantile(free.map((f) => f.cpu), 0.95)),
-      'MB/s': churn.toFixed(1), calls, 'tri k': Math.round(triangles / 1000), 'load ms': loadMs,
+      'MB/s': churn.toFixed(1), calls, 'tri k': Math.round(triangles / 1000), scale: renderScale, 'load ms': loadMs,
     },
   }
 }

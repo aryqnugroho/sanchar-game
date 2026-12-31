@@ -1,6 +1,6 @@
 # SANCHAR • Panduan kerja agent
 
-Versi 1.5.1 · Every Signal Matters.
+Versi 1.5.2 · Every Signal Matters.
 
 ## Mulai di sini
 

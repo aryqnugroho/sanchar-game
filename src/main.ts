@@ -819,7 +819,9 @@ export async function start(report: (done: number) => void): Promise<void> {
   if (import.meta.env.MODE === 'test') {
     Object.assign(window, {
       __sancharTest: {
-        snapshot: () => run.snapshot(), events: () => run.events, ledger: () => run.ledger, stats: () => ({ ...view.stats }),
+        snapshot: () => run.snapshot(), events: () => run.events, ledger: () => run.ledger, stats: () => ({ ...view.stats, renderScale: view.renderScale }),
+        /** Menahan resolusi penuh agar biaya bingkai antarbuild sebanding. */
+        fullResolution: () => { view.autoResolution = false; view.resize() },
         mission: () => mission, mode: () => mode, save: () => structuredClone(data), saveState: () => store.state,
         exports: () => ({ json: toJson(run), csv: toCsv(run), summary: summarize(run) }),
         audio: () => (audio ? { ...audio.state, context: audioContext!.state } : null),

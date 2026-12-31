@@ -1,6 +1,12 @@
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
+import { inject } from '@vercel/analytics'
 import { tips } from './ui/tips'
+
+// Statistik kunjungan anonim, hanya di situs yang diterbitkan. Skripnya dari origin sendiri, sehingga CSP tetap 'self'.
+if (import.meta.env.PROD && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+  inject({ mode: 'production' })
+}
 
 /** Kode permainan dimuat terpisah, sehingga layar muat dan kiatnya sudah hidup selama unduhan besar berjalan. */
 const STAGES = ['Loading game', 'Starting physics', 'Building world', 'Ready']

@@ -14,7 +14,8 @@ Tambahkan folder build kedua untuk membandingkan dua versi. Skrip menjalankan ke
 | Kolom | Arti |
 |---|---|
 | vsync p50, p95 | Jarak antarbingkai yang dirasakan pemain. 33 ms berarti satu bingkai terlewat |
-| cost p50, p95 | CPU+GPU per bingkai dengan sinkronisasi paksa. Pakai ini untuk membandingkan build |
+| scale | Resolusi otomatis di akhir pengukuran vsync. 1 berarti penuh |
+| cost p50, p95 | CPU+GPU per bingkai pada resolusi penuh dengan sinkronisasi paksa. Pakai ini untuk membandingkan build |
 | js | Bagian CPU saja |
 | MB/s | Laju alokasi. Lonjakan berarti ada objek baru dibuat tiap bingkai |
 | calls, tri k | Draw call dan ribuan segitiga |
@@ -28,6 +29,7 @@ Tambahkan folder build kedua untuk membandingkan dua versi. Skrip menjalankan ke
 
 - Biaya didominasi jumlah piksel dikali shader. Pada M10 High, seperempat jumlah piksel menurunkan biaya dari sekitar 19 menjadi 9 ms.
 - Tidak ada satu penyebab tunggal. Pada M10 High, dua lampu sorot sekitar 13%, seluruh bayangan matahari 7%, IBL 5%, dan anisotropi tekstur 5%. Angka ini kasar, karena derau pengukurannya beberapa persen.
+- Resolusi otomatis (src/rendering/resolution.ts) menurunkan jumlah piksel saat bingkai terlewat. Fitur ini menutupi biaya yang membengkak di kolom vsync, jadi nilai perubahan dari kolom cost.
 - JavaScript hanya 2–4 ms per bingkai. Mengoptimalkan CPU jarang terasa.
 
 ## Urutan mencari penghematan

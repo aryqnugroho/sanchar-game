@@ -4,6 +4,10 @@ Versi terbaru di atas. Aturan penomorannya ada di [AGENTS.md](AGENTS.md#versi-da
 
 ## Belum dirilis
 
+## 1.5.2 · 1 Januari 2027
+
+- Resolusi dunia 3D turun otomatis saat bingkai sering terlewat, lalu pulih. Teks dan HUD tetap tajam.
+- Situs yang diterbitkan mencatat statistik kunjungan anonim lewat Vercel Web Analytics. README dan layar About menjelaskannya.
 - Aturan versi, catatan versi ini, dan tests/unit/version.test.ts yang menjaga nomornya sama di semua berkas.
 - Skill agent di .claude/skills/sanchar-game-dev untuk gaya visual, serah terima, dan pengukuran kinerja.
 

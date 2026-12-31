@@ -121,7 +121,7 @@ Identitas laporan dalam satu run adalah nodeId/bootId/seq. Identitas frame radio
 - Uji 1280×720, 844×390, 667×375, 390×844 dan 375×667. Gunakan safe area, target sentuh minimal 44 piksel CSS, fokus terlihat, teks dan ikon selain warna, mode gerak terbatas, dan kontrol volume. Potret dan lanskap sama-sama dapat dimainkan. Rotasi menata ulang layar tanpa menjeda.
 - Setelah aset M01 dimuat, putuskan internet tanpa mengganggu sesi aktif. Jalankan paket produksi melalui server lokal tanpa CDN. Pembukaan ulang situs publik saat offline belum termasuk MVP.
 - Jika WebGL 2 tidak tersedia, tampilkan panduan kompatibilitas. Jika penyimpanan ditolak, lanjutkan di memori dengan pemberitahuan. Jika tab tersembunyi atau konteks grafis hilang, jeda dan kosongkan input. Lanjutkan dengan tindakan eksplisit.
-- Tanpa akun, pelacakan eksternal, akses GPS perangkat atau UART. Simpan versi skema lokal. Validasi berkas konfigurasi dan jangan merender string impor sebagai HTML.
+- Tanpa akun, akses GPS perangkat atau UART. Satu-satunya data yang keluar adalah statistik kunjungan anonim Vercel Web Analytics di situs yang diterbitkan, tanpa isi permainan. Simpan versi skema lokal. Validasi berkas konfigurasi dan jangan merender string impor sebagai HTML.
 
 ## 7. Matriks penerimaan
 
