@@ -10,7 +10,10 @@ Folder ini adalah repo game yang mandiri dan **publik**. Repo riset SANCHAR (sal
 2. Tentukan satu hasil terukur dari permintaan terbaru dan [ROADMAP.md](ROADMAP.md). Catat berkas yang kemungkinan berubah dan uji yang harus lulus. Lanjutkan implementasi jika ruang lingkup jelas.
 3. Cari pemilik perilaku lewat Peta kode di [ARCHITECTURE.md](ARCHITECTURE.md), lalu baca bagian dokumen yang relevan saja sesuai tabel di bawah.
 4. Reproduksi bug atau buat uji perilaku sebelum mengubah logika. Kerjakan patch terkecil yang mempertahankan kontrak publik dan gaya lokal. Periksa hasil nyata.
-5. Laporkan perubahan, bukti uji, risiko tersisa, dan tiket berikut.
+5. Catat perubahan di [CHANGELOG.md](CHANGELOG.md) sesuai [aturan versi](#versi-dan-catatan-perubahan).
+6. Laporkan perubahan, bukti uji, risiko tersisa, dan tiket berikut.
+
+Agent yang baru masuk atau akan menyerahkan pekerjaan membaca [skill sanchar-game-dev](.claude/skills/sanchar-game-dev/SKILL.md). Isinya cara melanjutkan pekerjaan, resep gaya visual, dan cara mengukur kinerja. Berkasnya Markdown biasa, jadi berlaku untuk agent apa pun.
 
 ## Sumber riset dan data
 
@@ -27,6 +30,7 @@ Karena repo ini publik, periksa `git diff --cached` sebelum setiap commit. Rahas
 | Protokol dan sinyal | [RF_MODEL.md](RF_MODEL.md), GDD §§5–6 | T03, T04, T06–T07, T09, T14 |
 | Layar, HUD, suara | [DESIGN.md](DESIGN.md), GDD §7 | T08, T16–T18 |
 | Logo, model, audio | [ASSET_GUIDE.md](ASSET_GUIDE.md) | T17, T18, beban unduhan |
+| Kinerja | [performance.md](.claude/skills/sanchar-game-dev/references/performance.md) | measure-frame.mjs sebelum dan sesudah |
 | Batas modul | [ARCHITECTURE.md](ARCHITECTURE.md) | T09, T11–T12 |
 
 Permintaan terbaru pengguna mengatur hasil yang diinginkan. PRD mengatur scope, GDD aturan permainan, DESIGN presentasi, RF_MODEL profil dan fixture. Kode sumber riset mengatur klaim tentang perangkat. Bila dokumen dan kode berbeda, catat selisihnya. Jangan diam-diam mengubah perilaku game untuk mengikuti firmware baru.
@@ -51,14 +55,32 @@ Permintaan terbaru pengguna mengatur hasil yang diinginkan. PRD mengatur scope, 
 - Dependency baru harus memiliki kebutuhan nyata, ukuran, dan lisensi yang diketahui. Tanpa CDN saat runtime. Bila sumber eksternal memang diperlukan, sesuaikan CSP di vite.config.ts.
 - Perbarui dokumen yang berubah, jangan membuat salinan atau laporan baru per langkah.
 
+## Versi dan catatan perubahan
+
+Setiap perubahan pada repo dicatat di [CHANGELOG.md](CHANGELOG.md) dalam pekerjaan yang sama, sebelum serah terima. Nomor versi berbentuk `BESAR.FITUR.PERBAIKAN`. Pilih angka tertinggi yang cocok, lalu nolkan angka di kanannya.
+
+| Angka | Naik bila | Contoh |
+|---|---|---|
+| Pertama, 1.5.1 → 2.0.0 | Update besar: perombakan permainan, kampanye atau mode utama baru, arah visual baru, atau simpanan lama tidak dapat dipakai | Mode multipemain, ganti skema simpanan tanpa migrasi |
+| Kedua, 1.5.1 → 1.6.0 | Fitur atau konten baru yang dirasakan pemain, sedangkan permainan dan simpanan lama tetap berlaku | Misi, kendaraan, cuaca, atau layar baru, perubahan keseimbangan skor |
+| Ketiga, 1.5.1 → 1.5.2 | Perbaikan tanpa fitur baru | Bug, kinerja, perapian visual atau teks |
+| Tidak naik | Pemain tidak merasakan apa pun | Dokumen, uji, alat, komentar |
+
+1. Selama bekerja, tulis satu baris per perubahan di bagian **Belum dirilis**, termasuk perubahan yang tidak menaikkan nomor. Tulis akibatnya bagi pemain atau agent, bukan nama fungsi.
+2. Naikkan nomor sekali per rilis, bukan per commit. Rilis berarti pengguna meminta commit rilis, push, atau penerbitan. Bila pengguna menyebut nomornya, pakai nomor itu. Kenaikan angka pertama selalu dikonfirmasi ke pengguna.
+3. Saat rilis, jalankan `npm version <nomor> --no-git-tag-version` agar package.json dan package-lock.json berubah bersama. Ganti **Belum dirilis** menjadi `## <nomor> · <tanggal>`, lalu buat bagian **Belum dirilis** yang kosong di atasnya.
+4. Samakan nomor di judul AGENTS.md, DESIGN.md, dan ARCHITECTURE.md, dan perbarui `aboutNew` di src/ui/strings.ts. Layar About membaca nomornya dari package.json. tests/unit/version.test.ts gagal bila ada berkas yang tertinggal.
+5. Commit rilis berjudul `Release <nomor>: ringkasan`. Jangan mengubah catatan versi yang sudah dirilis, kecuali untuk membetulkan fakta.
+
+SCORE_VERSION dan versi skema simpanan punya aturan sendiri di Batas perubahan. Keduanya tidak mengikuti nomor versi game.
+
 ## Uji tertunda
 
-Commit rilis 1.5.1 di-push tanpa pengujian akhir atas permintaan pengguna. Kerjakan daftar ini, laporkan hasilnya, lalu hapus bagian ini.
+Hapus butir yang sudah lulus, dan hapus bagian ini bila kosong.
 
-- [ ] Jalankan `npm run typecheck`, `npm test`, dan `npm run test:e2e` pada isi commit. Kode visualnya lulus sebelum nomor versi dan baris About ditambahkan: 184 uji unit, 46 dari 49 uji browser.
-- [ ] Tiga uji di tests/e2e/play.spec.ts (T08, T11, T12 dengan keyboard, T08 potret, dan cache keyboard) gagal saat tiga worker berbagi GPU, juga pada kode sebelum 1.5.1. Satu per satu ketiganya lulus. Ulangi dengan `npx playwright test --workers=1`. Jangan menghapus assertion.
-- [ ] Periksa layar About di desktop dan ponsel: nomor 1.5.1, baris New in 1.5.1, tanpa teks terpotong.
-- [ ] Ukur kelancaran di ponsel fisik pada High, Medium, dan Low.
+- [ ] Ukur kelancaran di ponsel fisik pada High, Medium, dan Low. Emulasi memakai GPU komputer, jadi hasilnya bukan bukti untuk ponsel.
+
+Uji mengemudi di tests/e2e/play.spec.ts (M01 keyboard, M01 sentuhan potret, cache keyboard, dan T02) dapat gagal saat tiga worker berbagi GPU, karena bingkai yang tertahan menjeda permainan. Ulangi yang gagal dengan `npx playwright test --workers=1 --grep "<judul>"`. Jangan menghapus assertion.
 
 ## Syarat selesai
 

@@ -9,7 +9,8 @@ playwright-report/
 
 # Lokal: bukti audit, arsip dokumen, dan catatan alat
 artifacts/
-.claude/
+.claude/*
+!.claude/skills/
 .impeccable/
 .playwright-mcp/
 graphify-out/

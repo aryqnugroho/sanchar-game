@@ -27,7 +27,7 @@ Setiap tiket harus memiliki kondisi awal, hasil teramati dan bukti pengujian. Gu
 
 ## Status
 
-Diperbarui 31 Desember 2026. Regresi terakhir mencakup 176/176 uji unit dan 49/49 uji browser (Chromium dengan emulasi layar dan sentuhan). T13 di browser satu kali tertahan di TAKEOFF pada regresi penuh, lalu lulus 8 dari 8 pengulangan. Sebabnya belum diketahui. Typecheck dan build lulus.
+Diperbarui 1 Januari 2027 pada kode 1.5.1. 186/186 uji unit lulus. Uji browser: 45 dari 46 lulus dengan tiga worker, dan tiga uji peka GPU lulus dengan satu worker. T02 gagal pada putaran tiga worker karena permainan terjeda, lalu lulus 2 dari 2 dengan satu worker. T13 pernah satu kali tertahan di TAKEOFF pada regresi 31 Desember 2026, sebabnya belum diketahui, dan kali ini lulus. Layar About diperiksa pada 1280×720, 390×844, dan 360×640. Semua di Chromium dengan emulasi layar dan sentuhan. Typecheck dan build lulus.
 
 | Tiket | Status | Bukti |
 |---|---|---|
@@ -58,11 +58,14 @@ Versi 1.3, 6 detik mengemudi pada 1280×720, Intel UHD 620, grafis High: median 
 
 Versi 1.5.1, 1 Januari 2027, komputer yang sama. Dengan vsync, 5 detik mengemudi pada grafis High: median 16,7 ms di M01, M07, dan M10, p95 16,8 ms kecuali M10 33,3 ms. Biaya CPU+GPU per bingkai dengan sinkronisasi paksa, sebelum → sesudah: M01 High 14,7 → 16,8 ms, M10 High 18,0 → 20,6 ms, emulasi ponsel 390×844 Medium 12,2 → 14,4 ms, dan Low 7,0 → 8,2 ms.
 
+Pengukuran ulang 1 Januari 2027 dengan [measure-frame.mjs](.claude/skills/sanchar-game-dev/scripts/measure-frame.mjs), kode sebelum 1.5.1 → 1.5.1, median biaya per bingkai: M01 High 15,6 → 15,4 ms, M10 High 18,3 → 20,8 ms, emulasi ponsel M10 Medium 16,1 → 17,5 ms, dan M01 Low 7,0 → 7,5 ms. Median vsync 16,7 ms di semua skenario. p95 33 ms hanya di M10 High, sama seperti sebelum 1.5.1. Tepat setelah uji browser 12 menit, kemungkinan karena komputer panas, M01 High dan M10 Medium ikut mencapai p95 33 ms, sehingga cadangan pada High dan Medium tipis. Biaya terbesar ada pada jumlah piksel dikali shader, bukan geometri atau JavaScript.
+
 ## Berikutnya
 
 1. Uji dengar manusia dengan headphone dan speaker ponsel (B06), lalu sesi lima menit di ponsel fisik dan uji lima pemain baru (B07). Catat berapa pemain yang menyelesaikan First Signal tanpa bantuan dalam 15 menit dan dapat membedakan CACHED dari DELIVERED.
 2. Minta pemain menilai laju, Boost, dan drift. Angkanya ada di src/vehicles.
-3. Kumpulkan data lapangan yang disebut di [RF_MODEL.md](RF_MODEL.md) untuk membuka C04.
+3. Putuskan apakah resolusi boleh turun otomatis saat bingkai melewati 16,7 ms. Itu penghematan paling efektif untuk M10 High, tetapi gambar sesaat lebih lembut.
+4. Kumpulkan data lapangan yang disebut di [RF_MODEL.md](RF_MODEL.md) untuk membuka C04.
 
 ## Sebelum rilis
 

@@ -180,6 +180,7 @@ Dokumen lanjutan:
 - [DESIGN](DESIGN.md): tampilan, bahasa, dan suara
 - [RF_MODEL](RF_MODEL.md): model sinyal dan status kalibrasi
 - [PRD](PRD.md): cakupan dan kriteria penerimaan
+- [CHANGELOG](CHANGELOG.md): isi tiap versi
 - [ROADMAP](ROADMAP.md): status pekerjaan dan langkah berikutnya
 - [ASSET_GUIDE](ASSET_GUIDE.md): aturan logo dan aset
 - [AGENTS](AGENTS.md): panduan untuk agent AI
