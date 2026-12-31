@@ -224,6 +224,7 @@ export class WeatherFx {
     this.fallM.add(new Vector3(lean.x * fell, -fell, lean.z * fell))
     const level = Math.log2((f.spanM * 1.5) / RAIN_CELL_M)
     const step = Math.floor(level)
+    const rainFade = Math.min(1, rain / 0.18)
     this.rain.forEach((layer, i) => {
       const cellM = RAIN_CELL_M * 2 ** (step + 1 + i)
       const weight = i === 0 ? 1 - (level - step) : level - step
@@ -235,8 +236,8 @@ export class WeatherFx {
       ;(u.uStreak!.value as Vector3).set(lean.x, -1, lean.z).multiplyScalar(cellM * 0.021)
       ;(u.uCenter!.value as Vector3).set(f.focus.x, f.groundY, f.focus.z)
       ;(u.uPx!.value as Vector3).set(f.width / 2, f.height / 2, f.ratio)
-      u.uAlpha!.value = (0.3 + 0.42 * rain) * weight
-      layer.visible = weight > 0.01
+      u.uAlpha!.value = (0.3 + 0.42 * rain) * rainFade * weight
+      layer.visible = weight > 0.01 && rainFade > 0.01
       // Kedua lapisan berbagi geometri, jadi jumlah tetesnya sama.
       layer.geometry.instanceCount = Math.round(RAIN_DROPS * rain * this.detail)
     })
@@ -246,6 +247,7 @@ export class WeatherFx {
     const m = new Matrix4()
     const reach = Math.min(130, spanM)
     const size = Math.max(0.22, spanM * 0.004)
+    ;(this.drops.material as MeshBasicMaterial).opacity = 0.42 * Math.min(1, rain / 0.22)
     this.drops.count = Math.round(this.dropData.length * rain * this.detail)
     for (let i = 0; i < this.drops.count; i++) {
       const d = this.dropData[i]!

@@ -115,14 +115,20 @@ test('Training sentuh: Fixed-wing, panduan saat jeda dan rotasi', async ({ brows
   await page.close()
 })
 
-test('Training memilih suasana: Storm membawa cuaca, Retry mempertahankannya, dan Day kembali cerah', async ({ page }) => {
+test('Training memilih suasana: pratinjau langsung berubah di samping, Storm membawa cuaca, Retry mempertahankannya, dan Day kembali cerah', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await act(page, 'training').click()
+  await expect.poll(() => page.evaluate(() => window.__sancharTest.mission().id)).toBe('Training')
+  await act(page, 'weather', 'Sunset').click()
+  await expect.poll(async () => (await snapshot(page)).weather?.time ?? null).toBe('Sunset')
+  await act(page, 'weather', 'Night').click()
+  await expect.poll(async () => (await snapshot(page)).weather?.time ?? null).toBe('Night')
   for (const [preset, row] of [['Storm', 'Storm'], ['Rain', 'Rain']] as const) {
     await act(page, 'weather', preset).click()
     await expect(act(page, 'weather', preset)).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => (await snapshot(page)).weather?.rain ?? 0).toBeGreaterThan(0.5)
     await act(page, 'practice').click()
     await expect(page.locator('#extras .weather')).toContainText(row)
     await skip(page, 60 * 40)

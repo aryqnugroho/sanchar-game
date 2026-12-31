@@ -11,7 +11,7 @@ import { createAirspace, createRfGeometry } from '../world/geometry'
 import { distanceToPolyline, validateMission, type Mission, type Point } from '../world/level'
 import { createGroundMover, type GroundMover } from '../world/physics'
 import { heightAt, slopeAt } from '../world/relief'
-import { Weather, type WeatherSnapshot } from '../world/weather'
+import { Weather, type Conditions, type WeatherSnapshot } from '../world/weather'
 import { TICK_S, tickToMs } from './clock'
 import { IDLE_INPUT, type Action, type Command, type ControlInput, type EmitEvent, type NodeId, type Report, type SimEvent, type UavType, type VehicleId } from './types'
 
@@ -91,6 +91,7 @@ export class Run {
   private pending: Command[] = []
   private nextOrder = 0
   private input: ControlInput = IDLE_INPUT
+  private autopilot: { ugv?: ControlInput, uav?: ControlInput } | null = null
   private active: VehicleId = 'ugv'
   private ugv: UgvState
   private uav: UavState
@@ -113,6 +114,7 @@ export class Run {
   private mover: GroundMover
   private airspace
   private weather: Weather | null
+  private liveConditions: Conditions | undefined
 
   constructor(readonly config: RunConfig) {
     const { mission, profiles, fixtures = {} } = config
@@ -123,6 +125,7 @@ export class Run {
     this.ugv = createUgvState(level.spawn)
     this.uav = createUav(config.uav, level)
     const geometry = createRfGeometry(level.structures, level.relief)
+    this.liveConditions = mission.conditions
     this.weather = mission.conditions ? new Weather(mission.conditions, this.seed, level.size) : null
     const nodes = level.relief ? level.nodes.map((n) => ({ ...n, antennaM: n.antennaM + heightAt(level, n.x, n.z) })) : level.nodes
     this.airspace = createAirspace(level.structures)
@@ -241,7 +244,7 @@ export class Run {
     if (this.recovery) return this.recover(now)
     const ground = this.groundAt(ugv)
     const before = ugv.energy
-    const input = this.active === 'ugv' ? this.input : { ...IDLE_INPUT, brake: true }
+    const input = this.autopilot?.ugv ?? (this.active === 'ugv' ? this.input : { ...IDLE_INPUT, brake: true })
     const hitId = stepUgv(ugv, input, TICK_S, ground, this.mover)
     if (this.config.mission.freeRoam) ugv.energy = before
     this.checkEnergy('UGV', before, ugv.energy)
@@ -338,7 +341,7 @@ export class Run {
     this.inPaddy = !this.inWater && !this.onRoad && level.paddies.some((b) => p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1)
     const ground: Ground = { onRoad: this.onRoad && !water, drag: water?.speedFactor ?? (this.onRoad ? 1 : UGV.groundFactor) }
     if (level.relief) ground.slope = slopeAt(level, p.x, p.z)
-    const { conditions: c } = this.config.mission
+    const c = this.liveConditions
     if (c && c.rain > 0) {
       ground.grip = 1 - c.profile.ugv.grip * c.rain
       ground.brake = 1 - c.profile.ugv.brake * c.rain
@@ -370,7 +373,8 @@ export class Run {
     const { uav } = this
     const before = uav.energy
     const wasBlocked = uav.blockedId
-    const landed = stepUav(uav, this.active === 'uav' ? this.input : IDLE_INPUT, TICK_S, { level: this.config.mission.level, airspace: this.airspace, wind: this.weather?.wind })
+    const uavInput = this.autopilot?.uav ?? (this.active === 'uav' ? this.input : IDLE_INPUT)
+    const landed = stepUav(uav, uavInput, TICK_S, { level: this.config.mission.level, airspace: this.airspace, wind: this.weather?.wind })
     if (this.config.mission.freeRoam) uav.energy = before
     this.checkEnergy('UAV', before, uav.energy)
     if (uav.blockedId && !wasBlocked) this.emit('COLLISION', { txId: 'UAV', reason: `avoid:${uav.blockedId}` })
@@ -515,6 +519,25 @@ export class Run {
       weather: this.weather?.snapshot(timeMs) ?? null,
       outcome: this.outcome,
     }
+  }
+
+  /** Mengganti kondisi cuaca secara langsung saat pratinjau/demo (freeRoam) tanpa membangun ulang dunia. */
+  setConditions(conditions: Conditions | undefined): void {
+    if (!this.config.mission.freeRoam) return
+    this.liveConditions = conditions
+    this.weather = conditions ? new Weather(conditions, this.seed, this.config.mission.level.size, tickToMs(this.tick)) : null
+  }
+
+  /** Kendali paralel UGV & UAV khusus mode freeRoam (misalnya demo latar menu) tanpa memengaruhi permainan. */
+  setAutopilot(ugv: ControlInput | null, uav: ControlInput | null): void {
+    if (!this.config.mission.freeRoam) return
+    this.autopilot = ugv || uav ? { ugv: ugv ?? undefined, uav: uav ?? undefined } : null
+  }
+
+  /** Menerbangkan UAV dari pad untuk demo latar menu (hanya freeRoam). */
+  launchUavDemo(): void {
+    if (!this.config.mission.freeRoam || this.uav.phase !== 'PAD') return
+    takeOff(this.uav)
   }
 
   dispose(): void { this.mover.dispose() }

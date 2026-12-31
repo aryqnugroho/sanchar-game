@@ -13,7 +13,7 @@ import { tokens as t } from '../ui/theme'
 import { MULTIROTOR } from '../vehicles/uav'
 import { UGV } from '../vehicles/ugv'
 import { VIEW_YAW, screenToWorld } from './axes'
-import { atmosphereAt, type Atmosphere } from './atmosphere'
+import { atmosphereAt, cloneAtmosphere, lerpAtmosphere, type Atmosphere } from './atmosphere'
 import { AmbientLife, CoverageLayer, DOWNWASH_MAX_AGL, Dust, GroundRing, ImpactBurst, LinkBeam, PaddySpray, Pulse, RotorDownwash, SkidMarks, SpeedRibbon, WaterSplash, setGround, type ImpactMaterial, type LinkQuality } from './effects'
 import { Lamps } from './lights'
 import { getContactShadowTexture } from './materials'
@@ -56,7 +56,7 @@ export interface Frame {
   alpha: number
   dtMs: number
   /** Titik pusat dan bidikan saat menu terbuka, null saat bermain */
-  menuFocus: Point & { shot: 'menu' | 'title' | 'plan', extent?: number, glide?: boolean } | null
+  menuFocus: (Point & { y?: number, shot: 'menu' | 'title' | 'plan', extent?: number, pitch?: number, paceMs?: number, glide?: boolean }) | null
   overlay: Overlay
 }
 
@@ -84,6 +84,9 @@ export class GameView {
   private fog = new Fog('#8B9D6D', 520, 980)
   private sky = new HemisphereLight('#C6DFEE', '#9E8968', 1.28)
   private air: Atmosphere = atmosphereAt(undefined, 0)
+  private airBlend: { from: Atmosphere, fromRain: number, ageMs: number, durationMs: number } | null = null
+  private smoothRain = 0
+  private previewLamps = false
   private conditions: Conditions | undefined
   /** Lama perjalanan waktu misi. null berarti waktunya tetap. */
   private dayMs: number | null = null
@@ -100,10 +103,12 @@ export class GameView {
   private focus = new Vector3()
   private shot: { pitch: number, extent: number } = { ...SHOTS.menu }
   private blend: { ageMs: number, focus: Vector3, pitch: number, extent: number } | null = null
+  private arrival: { ageMs: number, durationMs: number, extentScale: number, pitchOffset: number } | null = null
   private subject = ''
   private snap = true
   private size = { w: 1, h: 1 }
   private insets: Insets = { left: 0, right: 0, top: 0, bottom: 0 }
+  private smoothInsets: Insets = { left: 0, right: 0, top: 0, bottom: 0 }
   private quality: Graphics = 'High'
 
   private beams = {
@@ -171,9 +176,13 @@ export class GameView {
     this.setQuality('High')
   }
 
-  /** strip menggambar landasan bila misi mengizinkan fixed-wing. */
-  load(level: Level, uav: UavType, strip: boolean, conditions?: Conditions, deadlineMs = Infinity): void {
+  /** strip menggambar landasan bila misi mengizinkan fixed-wing. previewLamps menjaga lampu tetap terkompilasi saat pratinjau suasana. */
+  load(level: Level, uav: UavType, strip: boolean, conditions?: Conditions, deadlineMs = Infinity, previewLamps = false, deferCompile = false): void {
     this.conditions = conditions
+    this.previewLamps = previewLamps
+    this.airBlend = null
+    this.arrival = null
+    this.smoothRain = conditions?.rain ?? 0
     this.dayMs = Number.isFinite(deadlineMs) ? deadlineMs * DAY_SHARE : null
     if (this.level !== level) {
       if (this.world) {
@@ -188,24 +197,57 @@ export class GameView {
     this.setUav(uav)
     this.fx.load(level, QUALITY[this.quality].detail)
     this.lightLamps()
-    this.setAir(0)
+    this.setAir(0, 0)
     this.cut()
-    // Shader efek yang masih tersembunyi ikut disiapkan, agar sinyal pertama tidak menahan bingkai.
-    this.renderer.compile(this.scene, this.camera)
+    // Shader efek yang masih tersembunyi ikut disiapkan, kecuali caller memakai ready() asinkron agar transisi tidak macet.
+    if (!deferCompile) this.renderer.compile(this.scene, this.camera)
   }
 
   /** Selesai saat semua shader adegan siap, sehingga gambar pertama tidak menahan halaman. */
   async ready(): Promise<void> { await this.renderer.compileAsync(this.scene, this.camera) }
 
-  /** Lampu hanya ikut dalam adegan bila misi memang gelap atau berhujan. */
-  private lightLamps(): void {
-    if (this.level) this.lamps.load(this.level, this.conditions !== undefined && [0, 1].some((k) => atmosphereAt(this.conditions, k).lamps > 0), this.quality)
+  /** Mengubah suasana dan cuaca secara mulus tanpa memuat ulang dunia (dipakai di pratinjau Training). */
+  setConditions(conditions: Conditions | undefined, blendMs = 780): void {
+    const calm = this.reducedMotion() || blendMs <= 0
+    if (!calm) {
+      this.airBlend = { from: cloneAtmosphere(this.air), fromRain: this.smoothRain, ageMs: 0, durationMs: blendMs }
+    } else {
+      this.airBlend = null
+      this.smoothRain = conditions?.rain ?? 0
+    }
+    this.conditions = conditions
+    if (!this.previewLamps) this.lightLamps()
+    if (calm) this.setAir(0, 0)
   }
 
-  private setAir(timeMs: number, flash = 0): void {
+  /** Luncuran kamera masuk yang lembut saat adegan latar baru muncul, agar pergantian terasa menyatu. */
+  arrive(durationMs = 1350): void {
+    if (this.reducedMotion()) { this.arrival = null; return }
+    this.arrival = { ageMs: 0, durationMs, extentScale: 1.085, pitchOffset: 3.2 * RAD }
+  }
+
+  /** Lampu hanya ikut dalam adegan bila misi memang gelap/berhujan atau saat pratinjau suasana Training. */
+  private lightLamps(): void {
+    if (this.level) this.lamps.load(this.level, this.previewLamps || (this.conditions !== undefined && [0, 1].some((k) => atmosphereAt(this.conditions, k).lamps > 0)), this.quality)
+  }
+
+  private setAir(timeMs: number, dtMs: number, flash = 0): void {
     const c = this.conditions
     const progress = this.dayMs === null ? FREE_PROGRESS[c?.time ?? 'Day'] : timeMs / this.dayMs
-    const air = this.air = atmosphereAt(c, progress)
+    const target = atmosphereAt(c, progress)
+    const targetRain = c?.rain ?? 0
+    let air = target
+    if (this.airBlend) {
+      this.airBlend.ageMs += dtMs
+      const t = Math.max(0, Math.min(1, this.airBlend.ageMs / this.airBlend.durationMs))
+      const ease = t * t * t * (t * (t * 6 - 15) + 10)
+      air = lerpAtmosphere(this.airBlend.from, target, ease)
+      this.smoothRain = mix(this.airBlend.fromRain, targetRain, ease)
+      if (t >= 1) this.airBlend = null
+    } else {
+      this.smoothRain = targetRain
+    }
+    this.air = air
     this.sun.color.copy(air.sun)
     this.sun.intensity = air.sunPower
     this.sky.color.copy(air.sky)
@@ -328,9 +370,9 @@ export class GameView {
     const calm = this.reducedMotion()
     this.elapsedS += (dtMs || 0) / 1000
     world.update(this.elapsedS, calm)
-    this.setAir(s.timeMs, this.flash)
+    this.setAir(s.timeMs, dtMs || 0, this.flash)
     const pxPerM = this.renderer.getPixelRatio() / this.unitsPerPx
-    world.setAir(this.air, this.conditions?.rain ?? 0, pxPerM)
+    world.setAir(this.air, this.smoothRain, pxPerM)
 
     // Bayangan kontak tepat di bawah UAV untuk memperjelas posisi horizontal dan ketinggian di atas tanah/air.
     const uavGround = this.surfaceUnder(level, air.x, air.z)
@@ -393,16 +435,19 @@ export class GameView {
     const wingFlat = Math.cos(air.bank) * wingSpan
     this.ribbon.wingL.update(new Vector3(air.x - rightX * wingFlat, air.y + 1.65 + bankDrop, air.z - rightZ * wingFlat), showTips, dtMs)
     this.ribbon.wingR.update(new Vector3(air.x + rightX * wingFlat, air.y + 1.65 - bankDrop, air.z + rightZ * wingFlat), showTips, dtMs)
-    this.ambient.update(this.focus.x, this.focus.z, dtMs, calm, this.air.lamps < 0.6 && !this.conditions?.rain)
+    this.ambient.update(this.focus.x, this.focus.z, dtMs, calm, this.air.lamps < 0.6 && this.smoothRain < 0.15)
     this.lamps.update({
       power: this.air.lamps, timeS: this.elapsedS, calm, pxPerM,
       ugv: { ...ground, y: gy, on: sub < 0.6 },
-      uav: { x: air.x, y: air.y, z: air.z, heading: air.heading, surfaceY: uavGround.surfaceY, span: s.uav.type === 'fixedwing' ? 5.6 : 2, on: s.uav.phase !== 'DOWN', active: s.active === 'uav' },
+      uav: { x: air.x, y: air.y, z: air.z, heading: air.heading, surfaceY: uavGround.surfaceY, span: s.uav.type === 'fixedwing' ? 5.6 : 2, on: s.uav.phase !== 'DOWN', active: s.active === 'uav' || (f.menuFocus?.shot === 'title' && s.uav.airborne) },
     })
+    const fxWeather = this.airBlend || (this.smoothRain > 0.005 && !s.weather)
+      ? { time: s.weather?.time ?? this.conditions?.time ?? 'Day', rain: this.smoothRain, lightning: s.weather?.lightning ?? false, wind: s.weather?.wind ?? { x: 1.8, z: 0.9 }, strike: s.weather?.strike ?? null, noiseDb: s.weather?.noiseDb ?? 0 }
+      : s.weather
     this.flash = this.fx.update({
       focus: this.focus, groundY: heightAt(level, this.focus.x, this.focus.z), spanM: Math.max(this.size.w, this.size.h) * px, pxPerM,
       width: this.canvas.width, height: this.canvas.height, ratio: this.renderer.getPixelRatio(),
-      timeS: this.elapsedS, dtMs, calm, weather: s.weather, timeMs: s.timeMs, lamps: this.air.lamps, mist: this.air.mist,
+      timeS: this.elapsedS, dtMs, calm, weather: fxWeather, timeMs: s.timeMs, lamps: this.air.lamps, mist: this.air.mist,
     })
     this.pulse.update(dtMs)
     this.renderer.render(this.scene, this.camera)
@@ -622,7 +667,9 @@ export class GameView {
     const { snapshot: s, dtMs, menuFocus } = f
     const subject = menuFocus ? menuFocus.shot : s.active === 'ugv' ? 'ugv' : s.uav.type
     const target: { pitch: number, extent: number } = { ...SHOTS[subject] }
-    const wanted = menuFocus ? new Vector3(menuFocus.x, menuFocus.shot === 'plan' ? 0 : this.groundAt(menuFocus), menuFocus.z) : s.active === 'ugv' ? new Vector3(ground.x, gy + 0.5, ground.z) : new Vector3(air.x, air.y, air.z)
+    const wanted = menuFocus
+      ? new Vector3(menuFocus.x, menuFocus.y ?? (menuFocus.shot === 'plan' ? 0 : this.groundAt(menuFocus)), menuFocus.z)
+      : s.active === 'ugv' ? new Vector3(ground.x, gy + 0.5, ground.z) : new Vector3(air.x, air.y, air.z)
     // Fixed-wing melihat sekitar satu detik ke depan.
     // Bila panel menyempitkan bidang bebas, jarak pandang ke depan ikut dipendekkan agar kendaraan tidak tergeser ke balik HUD.
     const { left, right, top, bottom } = this.insets
@@ -630,6 +677,7 @@ export class GameView {
     if (subject === 'fixedwing') wanted.add(new Vector3(s.uav.vx * 0.8 * lead, 0, s.uav.vz * 0.8 * lead))
     const calm = this.reducedMotion()
     if (menuFocus?.extent) target.extent = menuFocus.extent
+    if (menuFocus?.pitch !== undefined) target.pitch = menuFocus.pitch
     // Makin kencang, bidang pandang makin lebar dan makin jauh ke depan, sehingga laju terasa dan tikungan terbaca.
     if (subject === 'ugv') {
       const { speed, slip } = s.ugv
@@ -642,11 +690,24 @@ export class GameView {
     }
 
     const instant = this.snap || this.reducedMotion()
+    if (instant) {
+      this.smoothInsets = { ...this.insets }
+    } else {
+      const ik = 1 - Math.exp(-(dtMs || 16) / 180)
+      this.smoothInsets.left = mix(this.smoothInsets.left, this.insets.left, ik)
+      this.smoothInsets.right = mix(this.smoothInsets.right, this.insets.right, ik)
+      this.smoothInsets.top = mix(this.smoothInsets.top, this.insets.top, ik)
+      this.smoothInsets.bottom = mix(this.smoothInsets.bottom, this.insets.bottom, ik)
+    }
     if (subject !== this.subject) {
       this.blend = instant || this.subject === '' ? null : { ageMs: 0, focus: this.focus.clone(), pitch: this.shot.pitch, extent: this.shot.extent }
       this.subject = subject
-      if (!this.blend) this.focus.copy(wanted)
+      if (!this.blend) {
+        this.focus.copy(wanted)
+        this.shot = { ...target }
+      }
     }
+    if (subject !== 'title') this.arrival = null
     if (this.blend) {
       this.blend.ageMs += dtMs || 16
       const k = Math.min(1, this.blend.ageMs / SWITCH_MS)
@@ -654,12 +715,27 @@ export class GameView {
       this.focus.lerpVectors(this.blend.focus, wanted, ease)
       this.shot = { pitch: mix(this.blend.pitch, target.pitch, ease), extent: Math.exp(mix(Math.log(this.blend.extent), Math.log(target.extent), ease)) }
       if (k === 1) this.blend = null
+    } else if (this.arrival && subject === 'title') {
+      this.arrival.ageMs += dtMs || 0
+      const k = Math.max(0, Math.min(1, this.arrival.ageMs / this.arrival.durationMs))
+      const ease = 1 - (1 - k) ** 3
+      const pace = instant ? 1 : 1 - Math.exp(-(dtMs || 16) / (menuFocus?.paceMs ?? 780))
+      this.shot = {
+        pitch: mix(this.shot.pitch, target.pitch + this.arrival.pitchOffset * (1 - ease), pace),
+        extent: Math.exp(mix(Math.log(this.shot.extent), Math.log(target.extent * (1 + (this.arrival.extentScale - 1) * (1 - ease))), pace)),
+      }
+      this.focus.lerp(wanted, pace)
+      if (k >= 1) this.arrival = null
     } else {
       const pace = (ms: number) => (instant ? 1 : 1 - Math.exp(-(dtMs || 16) / ms))
       // Rencana mengikuti jari dan roda tetikus tanpa jeda, tetapi berpindah perlahan saat pratinjau berjalan.
       const hold = subject === 'plan' ? (menuFocus?.glide ? 420 : 60) : null
-      this.shot = { pitch: target.pitch, extent: Math.exp(mix(Math.log(this.shot.extent), Math.log(target.extent), pace(hold ?? 420))) }
-      this.focus.lerp(wanted, pace(hold ?? (subject === 'title' ? 700 : FOLLOW_MS)))
+      const titlePace = menuFocus?.paceMs ?? 850
+      this.shot = {
+        pitch: mix(this.shot.pitch, target.pitch, pace(hold ?? (subject === 'title' ? titlePace : 320))),
+        extent: Math.exp(mix(Math.log(this.shot.extent), Math.log(target.extent), pace(hold ?? (subject === 'title' ? titlePace : 420)))),
+      }
+      this.focus.lerp(wanted, pace(hold ?? (subject === 'title' ? titlePace : FOLLOW_MS)))
     }
     this.snap = false
 
@@ -667,8 +743,8 @@ export class GameView {
     const u = this.unitsPerPx
     const { shake, shakeX, shakeZ } = this.motion
     const jolt = subject === 'ugv' && !calm && shake > 0.02 ? shake * 10 : 0
-    const dx = (this.insets.left - this.insets.right) / 2 + (Math.sin(s.timeMs * 0.095) * 0.65 + shakeX * 0.55) * jolt
-    const dy = (this.insets.top - this.insets.bottom) / 2 + (Math.cos(s.timeMs * 0.078) * 0.65 + shakeZ * 0.55) * jolt
+    const dx = (this.smoothInsets.left - this.smoothInsets.right) / 2 + (Math.sin(s.timeMs * 0.095) * 0.65 + shakeX * 0.55) * jolt
+    const dy = (this.smoothInsets.top - this.smoothInsets.bottom) / 2 + (Math.cos(s.timeMs * 0.078) * 0.65 + shakeZ * 0.55) * jolt
     Object.assign(this.camera, { left: -(w / 2 + dx) * u, right: (w / 2 - dx) * u, top: (h / 2 + dy) * u, bottom: -(h / 2 - dy) * u })
     // Bidikan seluas peta butuh kamera lebih jauh agar tanah di tepi bawah tidak terpotong.
     const distance = Math.max(CAMERA_DISTANCE, h * u * 1.1 + 60)

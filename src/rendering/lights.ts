@@ -147,6 +147,15 @@ export class Lamps {
 
   update({ power, timeS, calm, pxPerM, ugv, uav }: LampFrame): void {
     if (!this.group.parent) return
+    const lit = power > 0.004
+    this.glows.visible = lit
+    if (this.pools) this.pools.visible = lit
+    if (!lit) {
+      this.head.intensity = 0
+      this.down.intensity = 0
+      this.cone.visible = false
+      return
+    }
     this.material.uniforms.uPxPerM!.value = pxPerM
     this.material.uniforms.uPower!.value = 1
     const [fx, fz] = [Math.sin(ugv.heading), -Math.cos(ugv.heading)]
@@ -167,7 +176,7 @@ export class Lamps {
     this.down.target.position.set(uav.x, uav.surfaceY, uav.z)
     const [ax, az] = [Math.cos(uav.heading), Math.sin(uav.heading)]
     const strobe = calm ? 0.5 : (timeS * 0.8) % 1 < 0.12 ? 1 : 0.15
-    const nav = uav.on ? 0.35 + 0.65 * power : 0
+    const nav = uav.on ? (0.35 + 0.65 * power) * Math.min(1, power * 3) : 0
     this.set(6, uav.x - ax * uav.span, uav.y + 1, uav.z - az * uav.span, '#FF4B3E', 3.4 * nav)
     this.set(7, uav.x + ax * uav.span, uav.y + 1, uav.z + az * uav.span, '#46F07A', 3.4 * nav)
     this.set(8, uav.x, uav.y + 0.6, uav.z, '#EAF2FF', 5 * strobe * nav)

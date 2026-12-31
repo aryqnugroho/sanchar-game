@@ -10,8 +10,8 @@ const STAGE_META = [
   '03 / 04 · Basecamp Link',
   '04 / 04 · Tap or press any key',
 ]
-/** Lama minimum tiap tahap terlihat, agar rantai sinyal terbaca pada perangkat cepat */
-const STAGE_MS = 750
+/** Lama minimum tiap tahap terlihat, selaras dengan siklus komet sinyal agar peralihan mulus */
+const STAGE_MS = 820
 const TIP_MS = 5200
 
 const boot = document.getElementById('boot')!
@@ -37,25 +37,31 @@ let done = 0
 let shown = 0
 let skip = false
 let since = performance.now()
+let raf = 0
 
-function advance(): void {
+function advance(now: number): void {
   if (shown === 3) {
-    if (!skip && performance.now() - since < STAGE_MS) return
-    clearInterval(ticker)
+    if (!skip && now - since < STAGE_MS) {
+      raf = requestAnimationFrame(advance)
+      return
+    }
     clearInterval(cycle)
     removeEventListener('pointerdown', hurry, true)
     removeEventListener('keydown', hurry, true)
     boot.dataset.leaving = ''
-    setTimeout(() => boot.remove(), 750)
-  } else if (done > shown && (skip || performance.now() - since >= STAGE_MS)) {
+    setTimeout(() => boot.remove(), 680)
+    return
+  }
+  if (done > shown && (skip || now - since >= STAGE_MS)) {
     shown = skip ? done : shown + 1
-    since = performance.now()
+    since = now
     boot.dataset.stage = String(shown)
     stage.textContent = STAGES[shown]!
     if (meta) meta.textContent = STAGE_META[shown]!
   }
+  raf = requestAnimationFrame(advance)
 }
-const ticker = setInterval(advance, 60)
+raf = requestAnimationFrame(advance)
 
 /** Ketukan atau tombol apa pun melewati sisa animasi bila permainan sudah siap. */
 function hurry(e: Event): void {
@@ -69,7 +75,7 @@ addEventListener('keydown', hurry, true)
 
 function failed(error: unknown): void {
   console.error(error)
-  clearInterval(ticker)
+  cancelAnimationFrame(raf)
   clearInterval(cycle)
   boot.dataset.error = ''
   stage.textContent = 'Load failed'

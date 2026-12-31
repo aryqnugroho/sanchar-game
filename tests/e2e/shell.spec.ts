@@ -609,12 +609,23 @@ test('Layar muat menawarkan muat ulang bila kode gagal diunduh', async ({ page }
   await expect(act(page, 'start')).toBeVisible({ timeout: 20_000 })
 })
 
-test('Latar Title berganti ke suasana lain dan Start tetap bisa dipakai di tengah pergantian', async ({ page }) => {
-  const scene = () => page.evaluate(() => JSON.stringify([window.__sancharTest.mission().id, window.__sancharTest.mission().conditions?.time]))
+test('Latar Title berganti suasana secara langsung tanpa freeze, UAV ikut terbang, dan Start tetap responsif', async ({ page }) => {
+  const moodKey = () => page.evaluate(() => {
+    const c = window.__sancharTest.mission().conditions
+    return c ? `${c.time}/${c.rain}/${c.lightning}` : 'Day'
+  })
   await page.goto('/')
   await expect(page.locator('#boot')).toHaveCount(0, { timeout: 20_000 })
-  const first = await scene()
-  await expect(page.locator('#still')).toBeVisible({ timeout: 25_000 })
+  const firstMap = await page.evaluate(() => window.__sancharTest.mission().id)
+  const firstMood = await moodKey()
+  // Latar Title memakai peta kampanye acak (bukan Training) dan UAV sudah mengudara.
+  expect(firstMap).not.toBe('Training')
+  await expect.poll(async () => (await snapshot(page)).uav.airborne, { timeout: 8000 }).toBe(true)
+  // Suasana/musim berganti secara mulus di peta yang sama tanpa membekukan layar (#still tetap tersembunyi).
+  await expect.poll(moodKey, { timeout: 22_000 }).not.toBe(firstMood)
+  expect(await page.evaluate(() => window.__sancharTest.mission().id)).toBe(firstMap)
+  await expect(page.locator('#still')).toBeHidden()
+  // Masuk ke Briefing dan kembali ke Title memilih peta latar baru tanpa macet.
   await act(page, 'start').click()
   await expect(sheet(page, 'briefing')).toBeVisible()
   await expect(page.locator('#still')).toBeHidden({ timeout: 8000 })
@@ -622,5 +633,5 @@ test('Latar Title berganti ke suasana lain dan Start tetap bisa dipakai di tenga
   await sheet(page, 'briefing').locator('.back').click()
   await sheet(page, 'select').locator('.back').click()
   await expect(page.locator('#still')).toBeHidden({ timeout: 15_000 })
-  expect(await scene()).not.toBe(first)
+  expect(await page.evaluate(() => window.__sancharTest.mission().id)).not.toBe(firstMap)
 })

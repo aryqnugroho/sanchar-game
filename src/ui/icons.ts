@@ -27,4 +27,6 @@ export const icons = {
   check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   cross: icon('<path d="M6 6l12 12M18 6 6 18"/>'),
   warn: icon('<path d="M12 4 2.8 20h18.4zM12 10v4M12 17v.010"/>'),
+  audio: icon('<path d="M11 5.5 6.5 9H3.5v6h3l4.5 3.5z"/><path d="M15.5 9.2a4.5 4.5 0 0 1 0 5.6"/><path d="M18.3 6.8a8 8 0 0 1 0 10.4"/>'),
+  code: icon('<path d="m8.5 8-4 4 4 4M15.5 8l4 4-4 4M13.2 5.5l-2.4 13"/>'),
 }

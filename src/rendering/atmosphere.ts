@@ -42,6 +42,37 @@ const KEYS: Record<TimeOfDay, [Atmosphere, Atmosphere]> = {
 
 const WET = { sun: new Color('#BCCAD8'), sky: new Color('#9DB1C4'), air: new Color('#56635F') }
 
+export function cloneAtmosphere(a: Atmosphere): Atmosphere {
+  return {
+    ...a,
+    sun: a.sun.clone(),
+    from: a.from.clone(),
+    sky: a.sky.clone(),
+    earth: a.earth.clone(),
+    air: a.air.clone(),
+  }
+}
+
+/** Memadukan dua suasana secara mulus agar pergantian waktu atau cuaca di pratinjau tidak melompat. */
+export function lerpAtmosphere(a: Atmosphere, b: Atmosphere, t: number): Atmosphere {
+  const k = Math.max(0, Math.min(1, t))
+  const mix = (x: number, y: number) => x + (y - x) * k
+  return {
+    sun: a.sun.clone().lerp(b.sun, k),
+    sunPower: mix(a.sunPower, b.sunPower),
+    from: a.from.clone().lerp(b.from, k),
+    sky: a.sky.clone().lerp(b.sky, k),
+    earth: a.earth.clone().lerp(b.earth, k),
+    skyPower: mix(a.skyPower, b.skyPower),
+    air: a.air.clone().lerp(b.air, k),
+    exposure: mix(a.exposure, b.exposure),
+    env: mix(a.env, b.env),
+    lamps: mix(a.lamps, b.lamps),
+    mist: mix(a.mist, b.mist),
+    cloud: mix(a.cloud, b.cloud),
+  }
+}
+
 /** progress 0…1 menyatakan perjalanan waktu misi. Tanpa conditions hasilnya siang tetap. */
 export function atmosphereAt(c: Conditions | undefined, progress: number): Atmosphere {
   const [a, b] = KEYS[c?.time ?? 'Day']

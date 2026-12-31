@@ -59,10 +59,10 @@ export class Weather {
   private gusts: Rng
   private storm: Rng
 
-  constructor(readonly conditions: Conditions, seed: number, private size: number) {
+  constructor(readonly conditions: Conditions, seed: number, private size: number, startMs = 0) {
     this.gusts = createRng(seed, 'weather/gust')
     this.storm = createRng(seed, 'weather/lightning')
-    this.nextStrikeMs = conditions.lightning ? 6000 + 5000 * this.storm.uniform() : Infinity
+    this.nextStrikeMs = conditions.lightning ? (startMs > 0 ? startMs + 1600 + 3200 * this.storm.uniform() : 6000 + 5000 * this.storm.uniform()) : Infinity
     const { wind } = conditions
     if (wind) this.wind.mean = { x: Math.sin(wind.toward) * wind.speed, z: -Math.cos(wind.toward) * wind.speed }
   }

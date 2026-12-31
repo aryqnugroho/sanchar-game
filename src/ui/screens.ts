@@ -146,8 +146,11 @@ export function settingsScreen(s: Settings): Screen {
     html: `
       ${heading(label.settings, 'back')}
       <div class="fields">
+        <p class="group-label" lang="en">Audio</p>
         ${slider('master')}${slider('music')}${slider('sfx')}${slider('ambience')}
-        ${toggle('mute')}${toggle('reducedMotion')}
+        ${toggle('mute')}
+        <p class="group-label" lang="en">Display &amp; Assist</p>
+        ${toggle('reducedMotion')}
         <div class="row"><span lang="en" id="graphics-label">${label.graphics}</span><div class="choice small" role="group" aria-labelledby="graphics-label">${GRAPHICS.map((g) => `<button data-action="graphics" data-arg="${g}" aria-pressed="${g === s.graphics}" lang="en">${g}</button>`).join('')}</div></div>
         ${toggle('tutorial')}
         <div class="row">${button('replay-tutorial', label.replayTutorial)}${button('ask-reset', label.reset, 'danger')}</div>
@@ -159,7 +162,43 @@ export function settingsScreen(s: Settings): Screen {
 export const aboutScreen = (): Screen => ({
   kind: 'side',
   title: label.about,
-  html: `${heading(label.about, 'back')}<div class="prose"><p>${desc.about}</p><p>${desc.source}</p><p>${desc.aboutAudio}</p><p>${desc.aboutLibraries}</p><p class="fine" lang="en">Version ${version}</p></div>`,
+  html: `
+    ${heading(label.about, 'back')}
+    <div class="about-shell">
+      <section class="about-hero">
+        <div class="about-eyebrow" lang="en">
+          <span>Wireless Response Network</span>
+          <span class="about-ver">v${version}</span>
+        </div>
+        <p class="about-tagline" lang="en">${label.tagline}</p>
+        <p class="about-lead">${desc.about}</p>
+      </section>
+      <div class="about-signal" role="note">
+        <div class="about-signal-head" lang="en">
+          <i class="signal-dot" aria-hidden="true"></i>
+          <strong>${label.source}</strong>
+        </div>
+        <p>${desc.source}</p>
+      </div>
+      <dl class="about-specs">
+        <div>
+          <dt lang="en">${icons.chart}<span>Signal Chain</span></dt>
+          <dd class="about-chain" lang="en"><span>Sensor</span><i aria-hidden="true"></i><span>UGV</span><i aria-hidden="true"></i><span>UAV</span><i aria-hidden="true"></i><span>Basecamp</span></dd>
+        </div>
+        <div>
+          <dt lang="en">${icons.audio}<span>Audio Synthesis</span></dt>
+          <dd>${desc.aboutAudio}</dd>
+        </div>
+        <div>
+          <dt lang="en">${icons.code}<span>Engine &amp; Type</span></dt>
+          <dd>${desc.aboutLibraries}</dd>
+        </div>
+      </dl>
+      <footer class="about-foot" lang="en">
+        <span>Local simulation · Offline ready</span>
+        <span>Version ${version}</span>
+      </footer>
+    </div>`,
 })
 
 export const pauseScreen = (m: Mission, reason: string, uav?: UavType): Screen => {
