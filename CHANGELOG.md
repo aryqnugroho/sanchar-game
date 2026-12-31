@@ -4,6 +4,15 @@ Versi terbaru di atas. Aturan penomorannya ada di [AGENTS.md](AGENTS.md#versi-da
 
 ## Belum dirilis
 
+## 1.5.3 · 1 Januari 2027
+
+- Perpindahan Title ke Training dan sebaliknya tidak lagi membekukan latar. Adegan lama tetap bergerak sampai adegan baru siap.
+- HUD ponsel lebih ringkas: panel misi lebih pendek, status link menjadi pil kecil, dan pandangan ke depan lebih luas.
+- Pemilih UGV/UAV pada layar sentuh pindah dari tengah bawah ke sisi kanan.
+- Joystick, Boost, dan Brake lebih besar dengan tampilan lembut yang sebahan dengan panel HUD: ikon kendaraan aktif di joystick, cincin tipis untuk muatan Boost, dan teks yang tepat di tengah.
+- Ikon Fixed-wing kini siluet pesawat yang miring, sehingga tidak lagi terbaca seperti orang.
+- Uji browser baru menjaga latar menu tetap bergerak dan bagian tengah layar sentuh tetap kosong.
+
 ## 1.5.2 · 1 Januari 2027
 
 - Resolusi dunia 3D turun otomatis saat bingkai sering terlewat, lalu pulih. Teks dan HUD tetap tajam.

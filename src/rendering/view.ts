@@ -1,6 +1,7 @@
-import { BoxGeometry, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, NeutralToneMapping, OrthographicCamera, PCFShadowMap, PlaneGeometry, PMREMGenerator, Quaternion, Scene, Vector3, WebGLRenderer } from 'three'
+import { BoxGeometry, DirectionalLight, Fog, HemisphereLight, Mesh, MeshBasicMaterial, NeutralToneMapping, type Object3D, OrthographicCamera, PCFShadowMap, PlaneGeometry, PMREMGenerator, Quaternion, Scene, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { Poses, Run, Snapshot } from '../core/run'
+import { advance, type Steps } from '../core/steps'
 import type { SimEvent, UavType } from '../core/types'
 import { BASE } from '../simulation/protocol/base'
 import { segmentHitsBox } from '../world/geometry'
@@ -20,7 +21,7 @@ import { getContactShadowTexture } from './materials'
 import { AutoResolution } from './resolution'
 import { createUavModel, createUgv, spinRotors, type UavModel } from './vehicles'
 import { WeatherFx } from './weather-fx'
-import { createWorld, type WorldModel } from './world'
+import { createWorld, worldSteps, type WorldModel } from './world'
 
 const RAD = Math.PI / 180
 const CAMERA_DISTANCE = 420
@@ -61,6 +62,9 @@ export interface Frame {
   overlay: Overlay
 }
 
+/** Dunia yang dibangun di belakang layar. world terisi lebih dulu, lalu isinya dikirim ke GPU sampai done. */
+interface Spare { level: Level, detail: number, strip: boolean, world: WorldModel | null, steps: Steps<void>, done: boolean }
+
 const UP = new Vector3(0, 1, 0)
 /** Porsi durasi misi saat perjalanan waktu, misalnya senja, selesai */
 const DAY_SHARE = 0.5
@@ -95,6 +99,10 @@ export class GameView {
   private fx = new WeatherFx(this.scene)
   private level: Level | null = null
   private world: WorldModel | null = null
+  private strip = false
+  private detail = 1
+  private spare: Spare | null = null
+  private compiling: Promise<unknown> = Promise.resolve()
   private ugv = createUgv()
   private uav: UavModel | null = null
   private uavType: UavType = 'multirotor'
@@ -181,7 +189,7 @@ export class GameView {
   }
 
   /** strip menggambar landasan bila misi mengizinkan fixed-wing. previewLamps menjaga lampu tetap terkompilasi saat pratinjau suasana. */
-  load(level: Level, uav: UavType, strip: boolean, conditions?: Conditions, deadlineMs = Infinity, previewLamps = false, deferCompile = false): void {
+  load(level: Level, uav: UavType, strip: boolean, conditions?: Conditions, deadlineMs = Infinity, previewLamps = false, deferCompile = false, keepOld = false): void {
     this.conditions = conditions
     this.previewLamps = previewLamps
     this.airBlend = null
@@ -189,13 +197,18 @@ export class GameView {
     this.smoothRain = conditions?.rain ?? 0
     this.dayMs = Number.isFinite(deadlineMs) ? deadlineMs * DAY_SHARE : null
     if (this.level !== level) {
-      if (this.world) {
-        this.scene.remove(this.world.group)
-        this.world.dispose()
+      const old = this.world && this.level ? { level: this.level, detail: this.detail, strip: this.strip, world: this.world } : null
+      const next = this.takeSpare(level, strip) ?? createWorld(level, QUALITY[this.quality].detail, strip)
+      if (old) {
+        this.scene.remove(old.world.group)
+        if (keepOld) this.spare = { ...old, steps: (function* () {})(), done: true }
+        else this.retire(old.world)
       }
       this.level = level
+      this.strip = strip
+      this.detail = QUALITY[this.quality].detail
       setGround(level.relief ? (x, z) => heightAt(level, x, z) : null)
-      this.world = createWorld(level, QUALITY[this.quality].detail, strip)
+      this.world = next
       this.scene.add(this.world.group)
     }
     this.setUav(uav)
@@ -206,6 +219,81 @@ export class GameView {
     // Shader efek yang masih tersembunyi ikut disiapkan, kecuali caller memakai ready() asinkron agar transisi tidak macet.
     if (!deferCompile) this.renderer.compile(this.scene, this.camera)
   }
+
+  /**
+   * Menyiapkan dunia berikutnya di sela bingkai: bentuk, buffer GPU, lalu shader. Adegan yang tampil tidak berubah sampai load() dipanggil.
+   * load() boleh dipanggil lebih awal dan akan menyelesaikan sisanya.
+   */
+  async prepare(level: Level, strip: boolean, budgetMs: number, wanted: () => boolean): Promise<void> {
+    if (this.level === level) return
+    const { detail } = QUALITY[this.quality]
+    if (!this.matches(level, strip)) {
+      this.dropSpare()
+      const made: Spare = { level, detail, strip, world: null, steps: this.assemble(() => made), done: false }
+      this.spare = made
+    }
+    const spare = this.spare!
+    while (!spare.done) {
+      await new Promise(requestAnimationFrame)
+      if (this.spare !== spare || !wanted()) return
+      if (!spare.done) spare.done = advance(spare.steps, budgetMs)
+    }
+    this.compiling = this.renderer.compileAsync(spare.world!.group, this.camera, this.scene)
+    await this.compiling
+  }
+
+  private *assemble(spare: () => Spare): Steps<void> {
+    const { level, detail, strip } = spare()
+    const world = yield* worldSteps(level, detail, strip)
+    spare().world = world
+    yield* this.upload(level, world.group)
+  }
+
+  /** Mengirim bentuk ke GPU per bagian lewat gambar 1 piksel. Tanpa ini semuanya terkirim pada satu bingkai pertama. */
+  private *upload(level: Level, group: Object3D): Steps<void> {
+    const half = level.size / 2
+    const above = new OrthographicCamera(-half - 400, half + 400, half + 400, -half - 400, 1, 1400)
+    above.position.set(half, 700, half)
+    above.lookAt(half, 0, half)
+    const target = new WebGLRenderTarget(1, 1)
+    const stage = new Scene()
+    const material = stage.overrideMaterial = new MeshBasicMaterial()
+    try {
+      for (let i = 0; i < group.children.length; i += 6) {
+        yield
+        stage.children = group.children.slice(i, i + 6) // induknya tetap group
+        this.renderer.setRenderTarget(target)
+        this.renderer.render(stage, above)
+        this.renderer.setRenderTarget(null)
+      }
+    } finally {
+      stage.children = []
+      target.dispose()
+      material.dispose()
+    }
+  }
+
+  private matches(level: Level, strip: boolean): boolean {
+    return this.spare?.level === level && this.spare.strip === strip && this.spare.detail === QUALITY[this.quality].detail
+  }
+
+  private takeSpare(level: Level, strip: boolean): WorldModel | null {
+    const spare = this.matches(level, strip) ? this.spare! : null
+    if (!spare) { this.dropSpare(); return null }
+    while (!spare.world) spare.steps.next()
+    spare.steps.return()
+    this.spare = null
+    return spare.world
+  }
+
+  private dropSpare(): void {
+    this.spare?.steps.return()
+    if (this.spare?.world) this.retire(this.spare.world)
+    this.spare = null
+  }
+
+  /** Three.js memeriksa material selama shader disusun, jadi dunia baru dibuang sesudahnya. */
+  private retire(world: WorldModel): void { void this.compiling.then(() => world.dispose()) }
 
   /** Selesai saat semua shader adegan siap, sehingga gambar pertama tidak menahan halaman. */
   async ready(): Promise<void> { await this.renderer.compileAsync(this.scene, this.camera) }

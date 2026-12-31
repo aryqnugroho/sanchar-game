@@ -50,6 +50,7 @@ Diperbarui 1 Januari 2027 pada kode 1.5.2. 190/190 uji unit dan 49/49 uji browse
 | V1.3 poles | DONE | Hujan bersel tetap yang tidak berayun bersama zoom dan embusan, latar Title acak dengan silang pudar, layar muat dengan rantai sinyal dan kiat. tests/unit/preview.test.ts dan shell di browser. Pemuatan adegan 1 km menahan utas utama sampai 1,3 detik di balik gambar diam |
 | V1.5.1 visual | DONE | Tekstur permukaan, bayangan kontak, tanaman dan bodi kendaraan berdetail, serta menara Yagi posko, menyamai video promosi. Murni tampilan: collider, RF, energi, dan skor tidak berubah. tests/unit/visuals.test.ts. Belum dinilai di ponsel fisik |
 | V1.5.2 | DONE | Resolusi otomatis saat bingkai terlewat, tests/unit/resolution.test.ts, dan teks statistik kunjungan di README serta About. Belum dinilai di ponsel fisik |
+| V1.5.3 | DONE | Perpindahan Title ke Training tanpa latar membeku, HUD ponsel ringkas, dan kendali sentuh baru. Suite browser penuh belum diulang pada kode akhir, dan ponsel fisik belum diuji. |
 | D00 | TODO | Perlu pemilihan scope baru |
 | AUDIT 1–4 | DONE | Audit A01–A07 pada versi 0.1.0: geometri UAV, status tujuan dan paket, ringkasan hop, Title, Briefing, ikon resmi. Uji vehicles, status, dan shell |
 

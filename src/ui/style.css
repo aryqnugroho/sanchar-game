@@ -124,7 +124,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 .energy { font: 500 13px/1 var(--mono); word-spacing: -0.22em; }
 .swap-uav { min-width: 44px; min-height: 44px; padding: 4px 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid var(--line); border-radius: 6px; background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font: 600 12px/1 var(--mono); flex: none; }
 .swap-uav:hover { background: color-mix(in srgb, var(--ink) 20%, transparent); }
-.swap-uav svg { width: 18px; height: 18px; }
+.swap-uav svg { width: 22px; height: 22px; }
 .bar { position: absolute; left: 10px; right: 10px; bottom: 5px; height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--carbon) 70%, transparent); overflow: hidden; }
 .bar b { display: block; height: 100%; background: currentColor; }
 .vehicles [data-tone='warn'] .energy { color: var(--warning); }
@@ -153,28 +153,6 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 .marker[data-edge='left'] span { transform: none; left: 18px; bottom: -12px; }
 .marker[data-edge='right'] span { transform: none; left: auto; right: 18px; bottom: -12px; }
 
-#joystick { position: absolute; left: calc(18px + var(--safe-l)); bottom: calc(22px + var(--safe-b)); width: 116px; height: 116px; border-radius: 50%; display: grid; place-items: center; background: rgb(20 26 22 / .36); border: 2px solid rgb(246 245 240 / .48); touch-action: none; }
-/* Area tangkap lebih luas dari lingkaran yang terlihat. */
-#joystick::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
-.knob { width: 50px; height: 50px; border-radius: 50%; background: rgb(246 245 240 / .88); box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
-.round.touch-only, :root[data-input='touch'] #loiter { width: 60px; height: 60px; min-height: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; background: rgb(20 26 22 / .64); border: 2px solid rgb(246 245 240 / .48); touch-action: none; }
-.round.touch-only svg { width: 28px; height: 28px; }
-.round:active { background: rgb(32 40 35 / .86); transform: scale(.94); }
-/* Cincin muatan Boost mengelilingi tombolnya. */
-#hud #boost { position: relative; border-color: transparent; }
-.charge { position: absolute; inset: -2px; border-radius: 50%; background: conic-gradient(var(--ink) calc(var(--charge, 1) * 360deg), color-mix(in srgb, var(--ink) 25%, transparent) 0); mask: radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); }
-#boost[data-on='true'] { color: var(--signal); }
-#boost[data-on='true'] .charge { background: conic-gradient(var(--signal) calc(var(--charge, 1) * 360deg), color-mix(in srgb, var(--ink) 25%, transparent) 0); }
-:root[data-input='touch'] #loiter[aria-pressed='true'] { background: var(--air); }
-
-/* Sentuh: aksi di kanan bawah, joystick di kiri bawah */
-:root[data-input='touch'] .actions { left: auto; right: calc(18px + var(--safe-r)); bottom: calc(22px + var(--safe-b)); transform: none; display: grid; grid-template-columns: 60px 60px; justify-items: end; gap: 10px; }
-:root[data-input='touch'] #context { grid-column: 1 / -1; order: -2; justify-content: center; min-width: 130px; }
-:root[data-input='touch'] #climb { order: 1; grid-column: 2; }
-:root[data-input='touch'] :is(#loiter, #boost) { order: 2; grid-column: 1; grid-row: auto; }
-:root[data-input='touch'] #descend { order: 3; grid-column: 2; }
-:root[data-input='touch'] #brake { order: 3; grid-column: 2; }
-
 /* Dek dan panel tautan hampir bertemu di tengah, sehingga tombol aksi naik di atasnya */
 @media (max-width: 1500px) {
   :root:not([data-input='touch']) .actions { bottom: calc(110px + var(--safe-b)); }
@@ -182,25 +160,35 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 
 /* Layar ringkas mendatar */
 @media (max-width: 1023px), (max-height: 539px) {
-  :root { --edge: 10px; }
+  :root { --edge: 8px; --mission-w: 230px; }
   /* Satu hop yang relevan dengan langkah sekarang, di bawah panel misi. Ketuk untuk Telemetry. */
-  .links { left: calc(var(--edge) + var(--safe-l)); right: auto; bottom: auto; top: calc(var(--below, 150px) + 6px); width: 244px; min-height: 44px; padding: 0 10px; align-items: center; }
+  .links { left: calc(var(--edge) + var(--safe-l)); right: auto; bottom: auto; top: var(--below, 150px); width: max-content; min-height: 44px; padding: 0 10px; align-items: center; background: none; isolation: isolate; }
+  .links:hover { background: none; }
+  /* Yang terlihat hanya pil setinggi 28 px. Bidang ketuknya tetap 44 px. */
+  .links::before { content: ''; position: absolute; inset: 8px 0; z-index: -1; border-radius: 6px; background: var(--glass); }
+  .links [data-tone='off'] em { display: none; }
   .links .hop { grid-template-columns: auto 1fr auto; gap: 6px; }
   .links small { display: none; }
   .links:not([data-focus='wifi']) #link-wifi, .links:not([data-focus='sik']) #link-sik, .links:not([data-focus='base']) #link-base { display: none; }
-  .mission { width: 244px; padding: 8px 10px 9px; }
-  .time { font-size: 21px; }
+  .mission { width: var(--mission-w); padding: 2px 10px 7px; }
+  .mission header { min-height: 40px; }
+  .time { font-size: 20px; }
   .mission h2 { font-size: 13px; }
-  #tracks { margin-top: 6px; gap: 5px; }
-  #tracks li { grid-template-columns: 42px 1fr 94px; gap: 5px; }
-  #tracks .packet { margin-top: -5px; }
+  #tracks { margin-top: 0; gap: 2px; }
+  #tracks li { grid-template-columns: 36px 1fr minmax(88px, auto); gap: 4px; line-height: 1.3; }
+  #tracks .node { font-size: 13px; }
+  #tracks .rail b { min-width: 3px; margin: 0 1px; }
+  #tracks .packet { margin-top: -4px; }
   #tracks .name { display: none; }
-  #extras { margin-top: 6px; padding-top: 6px; gap: 2px; font-size: 12px; }
+  #extras { margin-top: 3px; padding-top: 0; border-top: 0; gap: 0 12px; font-size: 12px; line-height: 1.3; }
+  #extras li { gap: 6px; }
+  #extras li > i { width: 12px; height: 12px; border-width: 1.5px; }
+  #extras svg { width: 16px; height: 16px; }
   .tools { --map: 84px; grid-template-columns: auto auto; align-items: start; gap: 6px; }
   .tools .map { order: 2; }
   .tool-row { flex-direction: column; gap: 6px; }
   #overlay-name { grid-column: 1 / -1; order: 3; }
-  #hint { left: calc(244px + 20px + var(--safe-l)); right: calc(84px + 70px + var(--safe-r)); transform: none; max-width: 340px; width: fit-content; font-size: 13.5px; padding: 6px 10px; line-height: 1.3; }
+  #hint { left: calc(var(--mission-w) + 18px + var(--safe-l)); right: calc(84px + 70px + var(--safe-r)); transform: none; max-width: 340px; width: fit-content; font-size: 13.5px; padding: 6px 10px; line-height: 1.3; }
   .deck { left: 50%; transform: translateX(-50%); bottom: calc(24px + var(--safe-b)); padding: 4px; }
   #hud .vehicles button { min-width: 108px; min-height: 44px; grid-template-columns: 22px 1fr; padding: 3px 8px 8px; column-gap: 6px; font-size: 13.5px; }
   .vehicles svg { width: 22px; height: 22px; }
@@ -227,57 +215,33 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
   #hud[data-training] .vehicles button { min-width: 60px; padding: 3px 5px 8px; column-gap: 4px; font-size: 12px; }
   #hud[data-training] .swap-uav { width: 44px; min-width: 44px; padding: 2px 0; }
   #hud[data-training] .motion { padding: 0 5px; }
-  .mission header { min-height: 36px; }
-  #joystick { left: calc(12px + var(--safe-l)); bottom: calc(24px + var(--safe-b)); width: 92px; height: 92px; }
-  .knob { width: 42px; height: 42px; }
-  :root[data-input='touch'] .actions { right: calc(12px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); grid-template-columns: 50px 50px; gap: 6px; }
-  .round.touch-only, :root[data-input='touch'] #loiter { width: 50px; height: 50px; }
-  .round.touch-only svg { width: 24px; height: 24px; }
-  :root[data-input='touch'] #context { min-width: 106px; min-height: 44px; padding: 0 10px; font-size: 14px; }
   .mission .time { font-size: 18px; }
   .mission h2 { font-size: 12.5px; }
   #tracks li { font-size: 12px; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
   .tools { --map: 72px; }
-  #joystick { width: 88px; height: 88px; }
 }
 
 /* Potret: dunia di tengah, status di atas, kendali ringkas sejajar di bawah */
 @media (orientation: portrait) and (max-width: 1023px) {
-  .mission { left: calc(var(--edge) + var(--safe-l)); right: calc(var(--edge) + var(--safe-r)); width: auto; padding: 8px 10px 9px; }
-  .mission header { min-height: 44px; margin: -4px 0; padding-right: 148px; align-items: center; }
+  .mission { left: calc(var(--edge) + var(--safe-l)); right: calc(var(--edge) + var(--safe-r)); width: auto; padding: 4px 10px 7px; }
+  .mission header { min-height: 44px; padding-right: 148px; align-items: center; }
   .mission h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Nama overlay menggantikan judul agar tidak bertabrakan dengan penanda di bawah minimap */
   .mission h2:not([data-overlay='Normal']) { font-size: 0; }
   .mission h2:not([data-overlay='Normal'])::after { content: attr(data-overlay); font-size: 15px; font-weight: 650; color: var(--signal); }
   #overlay-name { display: none; }
-  #tracks { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
-  #tracks li { grid-template-columns: auto 1fr; gap: 4px 4px; align-items: baseline; }
-  #tracks .name { display: block; overflow: hidden; text-overflow: ellipsis; }
-  #tracks .rail { grid-column: 1 / -1; min-height: 14px; }
+  #tracks { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  #tracks li { grid-template-columns: auto 1fr; gap: 0 6px; }
   #tracks .state { grid-column: 1 / -1; text-align: left; white-space: normal; line-height: 1.25; min-height: 15px; }
   #tracks .packet { text-align: left; margin-top: 1px; line-height: 1.25; }
-  #extras { grid-auto-flow: column; justify-content: start; gap: 14px; margin-top: 6px; padding-top: 6px; }
+  #extras { grid-auto-flow: column; justify-content: start; gap: 14px; }
   .tools { top: calc(var(--below, 150px) + 6px); --map: 84px; grid-template-columns: auto; justify-items: end; }
   .tools .map { order: 0; }
   .tool-row { position: fixed; top: calc(var(--edge) + var(--safe-t) + 5px); right: calc(var(--edge) + var(--safe-r) + 2px); flex-direction: row; gap: 2px; }
   .tool { padding: 0; background: transparent; }
-  .links { right: calc(104px + var(--safe-r)); top: calc(var(--below, 150px) + 6px); width: auto; max-width: 420px; padding: 0 10px; }
-  #hint { left: calc(var(--edge) + var(--safe-l)); right: calc(104px + var(--safe-r)); top: calc(var(--below, 150px) + 56px); max-width: 420px; padding: 6px 10px; font-size: 13px; line-height: 1.3; }
-  /* Sentuh: dek ringkas duduk di antara joystick dan tombol aksi agar area tengah terbuka lebar */
-  :root[data-input='touch'] #joystick { left: calc(12px + var(--safe-l)); bottom: calc(24px + var(--safe-b)); width: 100px; height: 100px; }
-  :root[data-input='touch'] .knob { width: 44px; height: 44px; }
-  :root[data-input='touch'] .actions { right: calc(12px + var(--safe-r)); bottom: calc(24px + var(--safe-b)); grid-template-columns: 50px 50px; gap: 6px; }
-  :root[data-input='touch'] .round.touch-only, :root[data-input='touch'] #loiter { width: 50px; height: 50px; }
-  :root[data-input='touch'] .round.touch-only svg { width: 24px; height: 24px; }
-  :root[data-input='touch'] #context { position: static; min-width: 102px; min-height: 44px; padding: 0 10px; font-size: 13.5px; gap: 6px; }
-  :root[data-input='touch'] .deck { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(24px + var(--safe-b)); width: auto; display: grid; gap: 3px; padding: 4px; }
-  :root[data-input='touch'] .vehicles { flex: none; }
-  :root[data-input='touch'] .motion { order: -1; flex-direction: row; justify-content: center; gap: 8px; padding: 1px 4px 0; }
-  :root[data-input='touch'] .motion dt { display: none; }
-  :root[data-input='touch'] .motion dd { font-size: 12px; min-width: 0; text-align: center; }
-  :root[data-input='touch'] .swap-uav { order: -2; width: 100%; min-width: 0; min-height: 44px; flex-direction: row; gap: 5px; padding: 0 8px; }
+  #hint { left: calc(var(--edge) + var(--safe-l)); right: calc(104px + var(--safe-r)); top: calc(var(--below, 150px) + 44px); width: fit-content; max-width: 420px; padding: 6px 10px; font-size: 13px; line-height: 1.3; }
   /* Non-sentuh pada layar potret tetap menaruh dek di bawah penuh dan aksi di atasnya */
   :root:not([data-input='touch']) .deck { left: calc(var(--edge) + var(--safe-l)); right: calc(var(--edge) + var(--safe-r)); transform: none; bottom: calc(24px + var(--safe-b)); }
   :root:not([data-input='touch']) .vehicles { flex: 1; }
@@ -287,31 +251,13 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
   :root:not([data-input='touch']) .motion dd { font-size: 14px; min-width: 60px; text-align: right; }
   :root:not([data-input='touch']) .actions { bottom: calc(92px + var(--safe-b)); }
 }
-@media (orientation: portrait) and (max-width: 599px) {
-  :root[data-input='touch'] #hud .vehicles button { display: grid; grid-template-columns: 1fr; justify-items: center; gap: 1px; min-width: 50px; min-height: 44px; padding: 4px 5px 7px; font-size: 12px; text-align: center; }
-  :root[data-input='touch'] .vehicles svg { width: 18px; height: 18px; }
-  :root[data-input='touch'] .who { line-height: 1.05; }
-  :root[data-input='touch'] .who em { display: none; }
-  :root[data-input='touch'] .bar { left: 6px; right: 6px; bottom: 3px; }
-}
 @media (max-width: 389px) {
   .links .hop { gap: 5px; font-size: 12px; }
   .links em { font-size: 12px; }
 }
-@media (orientation: portrait) and (max-width: 389px) {
-  :root[data-input='touch'] #joystick { left: calc(10px + var(--safe-l)); bottom: calc(26px + var(--safe-b)); width: 92px; height: 92px; }
-  :root[data-input='touch'] .knob { width: 40px; height: 40px; }
-  :root[data-input='touch'] .actions { right: calc(10px + var(--safe-r)); bottom: calc(26px + var(--safe-b)); grid-template-columns: 48px 48px; gap: 6px; }
-  :root[data-input='touch'] .round.touch-only, :root[data-input='touch'] #loiter { width: 48px; height: 48px; }
-  :root[data-input='touch'] .deck { bottom: calc(26px + var(--safe-b)); }
-}
 @media (orientation: portrait) and (min-width: 600px) and (max-width: 1023px) {
   .tools { --map: 96px; }
-  .links, #hint { right: calc(116px + var(--safe-r)); }
-  :root[data-input='touch'] #joystick { width: 128px; height: 128px; left: calc(16px + var(--safe-l)); }
-  :root[data-input='touch'] .actions { right: calc(16px + var(--safe-r)); grid-template-columns: 56px 56px; gap: 8px; }
-  :root[data-input='touch'] .round.touch-only, :root[data-input='touch'] #loiter { width: 56px; height: 56px; }
-  :root[data-input='touch'] #hud .vehicles button { min-width: 104px; }
+  #hint { right: calc(116px + var(--safe-r)); }
 }
 
 /* ---------- Peta dan telemetri: panel tembus pandang, permainan tetap berjalan di belakangnya ---------- */
@@ -718,11 +664,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
   [data-panel] #hint { left: calc(var(--edge) + var(--safe-l)); right: auto; top: calc(var(--below, 150px) + 6px); max-width: 244px; }
 }
 @media (max-width: 760px) and (orientation: landscape) {
-  [data-input='touch'] #panel { right: calc(var(--edge) + 52px + var(--safe-r)); }
-}
-@media (max-width: 1023px) and (orientation: landscape), (max-height: 539px) {
-  /* Aksi utama pindah ke samping tombol naik agar tidak tertutup panel. */
-  :root[data-panel][data-input='touch'] #context { position: absolute; right: calc(100% + 10px); bottom: 70px; }
+  [data-input='touch'] #panel { right: calc(var(--pad) + var(--btn) + 8px + var(--safe-r)); }
 }
 @media (max-height: 640px) and (orientation: landscape) {
   .cover { --logo: 320px; padding-top: 16px; padding-bottom: 12px; gap: 10px; }
@@ -992,7 +934,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
 @media (max-width: 760px) and (orientation: landscape) {
   [data-panel] .marker span { display: none; }
 }
-@media (max-width: 390px) and (orientation: portrait) {
+@media (max-width: 599px) and (orientation: portrait), (max-height: 539px) and (orientation: landscape) {
   #mission-title[data-overlay='Normal']:not([data-sector='']) { font-size: 0; }
   #mission-title[data-overlay='Normal']:not([data-sector=''])::after { content: attr(data-sector); font-size: 13px; }
 }
@@ -1020,15 +962,71 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 6px; border: 1px soli
   [data-panel] #hud :is(#tracks, #extras, #fold, .mission h2, #hint[data-kind='tutorial']) { display: none; }
 }
 @media (min-width: 1024px) and (min-height: 540px) {
-  [data-input='touch'] .deck { left: 50%; transform: translateX(-50%); bottom: calc(24px + var(--safe-b)); padding: 4px; }
-  [data-input='touch'] #hud .vehicles button { min-width: 108px; min-height: 44px; padding: 3px 8px 8px; column-gap: 7px; font-size: 14px; }
-  [data-input='touch'] .vehicles svg { width: 22px; height: 22px; }
-  [data-input='touch'] .vehicles .energy { display: none; }
-  [data-input='touch'] .motion { padding: 0 8px; gap: 10px; }
-  [data-input='touch'] .motion dd { font-size: 14px; min-width: 54px; }
   [data-input='touch'] .links { left: calc(var(--edge) + var(--safe-l)); right: auto; bottom: auto; top: calc(var(--below, 150px) + 8px); }
   [data-input='touch'][data-panel] .links { display: none; }
   [data-input='touch'] #panel { max-height: calc(100dvh - 246px); }
+}
+
+/* ---------- Kendali sentuh ----------
+   Joystick di kiri bawah, aksi di kanan bawah, pemilih kendaraan di sisi kanan. Tengah layar tetap kosong. */
+:root[data-input='touch'] { --stick: 138px; --btn: 68px; --gap: 10px; --pad: 18px; --floor: calc(24px + var(--safe-b)); --cast: 0 2px 10px rgb(0 0 0 / .2); }
+@media (max-width: 760px) and (orientation: landscape) { :root[data-input='touch'] { --stick: 116px; --btn: 58px; --gap: 8px; --pad: 12px; } }
+@media (max-height: 360px) and (orientation: landscape) { :root[data-input='touch'] { --stick: 106px; --btn: 54px; } }
+@media (max-width: 599px) and (orientation: portrait) { :root[data-input='touch'] { --stick: 128px; --btn: 62px; --gap: 8px; --pad: 12px; } }
+@media (max-width: 389px) and (orientation: portrait) { :root[data-input='touch'] { --stick: 116px; --btn: 58px; --pad: 10px; } }
+
+/* Joystick dan tombol memakai kaca dan garis tipis yang sama dengan panel HUD. Lime hanya untuk arah dorongan dan muatan Boost. */
+#joystick { position: absolute; left: calc(var(--pad) + var(--safe-l)); bottom: var(--floor); width: var(--stick); height: var(--stick); border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--panel) 48%, transparent); border: 1px solid rgb(246 245 240 / .16); box-shadow: var(--cast); touch-action: none; }
+/* Area tangkap lebih luas dari lingkaran yang terlihat. */
+#joystick::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; }
+#joystick .dial { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--ink); opacity: .45; }
+#joystick .push { position: absolute; inset: 0; border-radius: 50%; opacity: 0; transform: rotate(var(--turn, 0rad)); background: conic-gradient(from -40deg, transparent, var(--signal) 40deg, transparent 80deg); mask: radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); transition: opacity .16s ease; }
+#joystick[data-on='true'] .push { opacity: .9; }
+.knob { position: relative; width: 44%; height: 44%; border-radius: 50%; display: grid; place-items: center; color: var(--ink); background: color-mix(in srgb, var(--ink) 14%, var(--panel)); border: 1px solid rgb(246 245 240 / .2); box-shadow: 0 2px 6px rgb(0 0 0 / .26); transition: transform .14s cubic-bezier(.22, 1, .36, 1), color .16s ease; }
+#joystick[data-on='true'] .knob { color: var(--signal); transition: color .16s ease; }
+.knob svg { width: 50%; height: 50%; }
+.knob span { display: contents; }
+#joystick:not([data-vehicle='uav']) .knob .uav-icon, #joystick[data-vehicle='uav'] .knob .ugv-icon { display: none; }
+
+:root[data-input='touch'] .actions { left: auto; right: calc(var(--pad) + var(--safe-r)); bottom: var(--floor); transform: none; display: grid; grid-template-columns: var(--btn) var(--btn); grid-template-rows: var(--btn) var(--btn); gap: var(--gap); pointer-events: none; }
+:root[data-input='touch'] .round { position: relative; width: var(--btn); height: var(--btn); min-height: 0; padding: 0; display: grid; place-content: center; justify-items: center; gap: 2px; border-radius: 50%; color: var(--ink); background: var(--glass); border: 1px solid rgb(246 245 240 / .16); box-shadow: var(--cast); touch-action: none; }
+:root[data-input='touch'] .round svg { width: 24px; height: 24px; }
+.round small { font: 600 12px/1 'Inter Variable', system-ui, sans-serif; }
+/* Ikon punya ruang kosong di tepinya, jadi pasangan ikon dan teks digeser agar gambarnya yang berada di tengah. */
+:root[data-input='touch'] .round:has(small) > :is(svg, small) { transform: translateY(-2px); }
+:root[data-input='touch'] .round:is(:active, [data-held='true']) { background: color-mix(in srgb, var(--ink) 18%, var(--panel)); transform: scale(.96); }
+:root[data-input='touch'] #loiter { grid-area: 2 / 1; display: grid; gap: 2px; background: var(--glass); border-color: rgb(246 245 240 / .16); }
+:root[data-input='touch'] #loiter[aria-pressed='true'] { color: var(--carbon); background: var(--air); }
+#climb { grid-area: 1 / 2; }
+#descend { grid-area: 2 / 2; }
+/* Cincin tipis menunjukkan sisa muatan Boost. */
+:root[data-input='touch'] #boost { grid-area: 2 / 1; }
+#boost svg { color: var(--signal); }
+.charge { position: absolute; inset: -1px; border-radius: 50%; background: conic-gradient(var(--signal) calc(var(--charge, 1) * 360deg), transparent 0); mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); opacity: .75; }
+:root[data-input='touch'] #boost[data-on='true'] { background: color-mix(in srgb, var(--signal) 26%, var(--panel)); }
+#boost[data-on='true'] .charge { opacity: 1; }
+:root[data-input='touch'] #brake { grid-area: 2 / 2; }
+:root[data-input='touch'] #brake:is(:active, [data-held='true']) { background: color-mix(in srgb, var(--loss) 34%, var(--panel)); }
+/* Aksi sesuai keadaan melebar ke kiri dari kolomnya, jadi tidak menggeser tombol lain. */
+:root[data-input='touch'] #context { grid-area: 1 / 1; place-self: center end; justify-content: center; min-width: 100px; min-height: 48px; padding: 0 12px; font-size: 14px; white-space: nowrap; box-shadow: var(--cast); }
+:root[data-input='touch'] #context:has(~ #climb[hidden]) { grid-column: 1 / -1; justify-self: stretch; }
+
+:root[data-input='touch'] .deck { left: auto; right: calc(var(--pad) + 2 * var(--btn) + var(--gap) + 12px + var(--safe-r)); bottom: var(--floor); transform: none; padding: 4px; gap: 4px; }
+:root[data-input='touch'] #hud .vehicles button { grid-template-columns: 1fr; justify-items: center; gap: 1px; min-width: 52px; min-height: 48px; padding: 4px 4px 8px; font-size: 12px; text-align: center; }
+:root[data-input='touch'] .vehicles svg { width: 22px; height: 22px; }
+:root[data-input='touch'] .who { line-height: 1.1; }
+:root[data-input='touch'] :is(.who em, .vehicles .energy, .motion dt, #boost-meter) { display: none; }
+:root[data-input='touch'] .bar { left: 8px; right: 8px; bottom: 4px; }
+:root[data-input='touch'] .motion { order: -1; flex-direction: column; align-items: stretch; gap: 2px; padding: 0; width: 58px; }
+:root[data-input='touch'] .motion dd { min-width: 0; font-size: 12px; text-align: center; }
+:root[data-input='touch'] .swap-uav { min-width: 44px; padding: 2px 4px; }
+@media (orientation: portrait) {
+  :root[data-input='touch'] .deck { display: grid; justify-items: stretch; width: max(62px, var(--btn)); right: calc(var(--pad) + var(--safe-r)); bottom: calc(var(--floor) + 2 * (var(--btn) + var(--gap)) + 4px); }
+  :root[data-input='touch'] .vehicles { grid-template-columns: 1fr; }
+  :root[data-input='touch'] #hud .vehicles button { min-width: 0; }
+  :root[data-input='touch'] .motion { width: auto; padding: 2px 0; }
+  :root[data-input='touch'] .swap-uav { order: -2; }
+  :root[data-input='touch'][data-panel] .swap-uav { display: none; }
 }
 
 /* Transisi halus GPU-composited untuk panel, tab, dialog, dan seluruh lembar menu */

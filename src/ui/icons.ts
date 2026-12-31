@@ -4,7 +4,7 @@ const icon = (body: string, stroke = 2) =>
 
 export const icons = {
   pause: icon('<path d="M9 5v14M15 5v14"/>'),
-  brake: icon('<rect x="6" y="6" width="12" height="12" rx="1.5"/>'),
+  brake: icon('<rect x="6" y="6" width="12" height="12" rx="3.5"/>'),
   up: icon('<path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/>'),
   down: icon('<path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/>'),
   loiter: icon('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20.5 3.5 17.6 6.3l-3-2.6"/>'),
@@ -13,7 +13,8 @@ export const icons = {
   // UGV dan multirotor memakai geometri resmi SANCHAR tanpa perubahan. Asal tercatat di content/assets.json.
   ugv: icon('<rect x="2" y="14.5" width="20" height="5" rx="2.5"/><circle cx="5.8" cy="17" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none"/><circle cx="18.2" cy="17" r="1.1" fill="currentColor" stroke="none"/><path d="M4.2 14.5l2-4.2h11.2l2.4 4.2"/><path d="M8.5 10.3V7.8h5v2.5"/><path d="M16.2 10.3V3.8"/><circle cx="16.2" cy="3.1" r="1.1" fill="currentColor" stroke="none"/>', 1.75),
   multirotor: icon(`<rect x="9.6" y="8.6" width="4.8" height="6.8" rx="1.8"/><path d="M9.9 9.4L5.6 5.6M14.1 9.4L18.4 5.6M9.9 14.6L5.6 18.4M14.1 14.6L18.4 18.4"/>${[[5.6, 5.6], [18.4, 5.6], [5.6, 18.4], [18.4, 18.4]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.1"/><circle cx="${x}" cy="${y}" r="0.85" fill="currentColor" stroke="none"/>`).join('')}`, 1.75),
-  fixedwing: icon('<path d="M12 3C13.4 3 14 4.6 14 7.8L20.9 9.1C21.6 9.2 22 9.8 22 10.5V11.4C22 12.1 21.5 12.6 20.8 12.6L13.7 12.1L13.2 17.4L16.5 17.9C17.1 18 17.5 18.5 17.5 19.1V19.6C17.5 20.2 17 20.6 16.4 20.6L13 20.2Q12 21.2 11 20.2L7.6 20.6C7 20.6 6.5 20.2 6.5 19.6V19.1C6.5 18.5 6.9 18 7.5 17.9L10.8 17.4L10.3 12.1L3.2 12.6C2.5 12.6 2 12.1 2 11.4V10.5C2 9.8 2.4 9.2 3.1 9.1L10 7.8C10 4.6 10.6 3 12 3Z"/><circle cx="12" cy="7.2" r="0.85" fill="currentColor" stroke="none"/>', 1.75),
+  // Siluet pejal yang miring. Garis luar tegak dengan titik di hidung terbaca seperti orang pada 18 px.
+  fixedwing: icon('<path transform="rotate(45 12 12)" fill="currentColor" d="M12 1.6c1 0 1.5 1.3 1.5 3v3.2l9 2.3v2.3l-9-.5-.5 6 3.2 1.3v1.6L12 20.2l-4.2.6v-1.6L11 17.9l-.5-6-9 .5v-2.3l9-2.3V4.6c0-1.7.5-3 1.5-3z"/>', 1),
   back: icon('<path d="M19 12H5M11 5.5 4.5 12l6.5 6.5"/>'),
   boost: icon('<path d="m5 18 7-6.5 7 6.5M5 11.5 12 5l7 6.5"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),

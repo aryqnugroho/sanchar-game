@@ -1,4 +1,4 @@
-# SANCHAR • Arsitektur runtime 1.5.2
+# SANCHAR • Arsitektur runtime 1.5.3
 
 Acuan [PRD.md](PRD.md) §§5–7 dan [GDD.md](GDD.md) §§2–6.
 
@@ -17,6 +17,7 @@ Acuan [PRD.md](PRD.md) §§5–7 dan [GDD.md](GDD.md) §§2–6.
 | Saran rute di briefing | src/world/route.ts, digambar oleh src/ui/plan.ts |
 | Kamera, bayangan, efek | src/rendering: view.ts, effects.ts, vehicles.ts, ground.ts, contact.ts |
 | Tekstur permukaan, tanaman, bodi kendaraan, menara Yagi | src/rendering: materials.ts, foliage.ts, vehicle-bodies.ts, yagi.ts |
+| Menyiapkan dunia tanpa membekukan latar | src/core/steps.ts, `worldSteps` di src/rendering/world.ts, `prepare` di view.ts, `loadDemo` dan `prepareAhead` di main.ts |
 | Resolusi otomatis | src/rendering/resolution.ts, dipakai oleh view.ts |
 | Warna langit, lampu, hujan, petir | src/rendering: atmosphere.ts, lights.ts, weather-fx.ts |
 | Layar menu dan laporan | src/ui/screens.ts, teksnya di src/ui/strings.ts |

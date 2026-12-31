@@ -1,3 +1,4 @@
+import type { Steps } from '../core/steps'
 import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { createRng } from '../core/rng'
 import { getLevelTerrainHazards } from '../world/fissures'
@@ -126,7 +127,7 @@ class Faces {
     }
   }
 
-  build(): BufferGeometry {
+  *build(): Steps<BufferGeometry> {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.positions), 3))
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.colors), 3))
@@ -135,6 +136,7 @@ class Faces {
     if (this.level.relief) {
       const [p, n] = [g.getAttribute('position'), g.getAttribute('normal')]
       for (let i = 0; i < p.count; i++) {
+        if (i % 1024 === 0) yield
         if (heightAt(this.level, p.getX(i), p.getZ(i)) <= 0) continue
         const s = slopeAt(this.level, p.getX(i), p.getZ(i))
         const l = Math.hypot(s.x, 1, s.z)
@@ -146,7 +148,7 @@ class Faces {
 }
 
 /** Padang rumput. Warna tiap titik mengikuti derau dan kedekatan dengan jalan, lalu menyatu halus antarbidang. */
-function meadow(level: Level): BufferGeometry {
+function* meadow(level: Level): Steps<BufferGeometry> {
   const f = new Faces(level)
   const n = level.size
   const cell = n <= 250 ? 3.6 : n <= 500 ? 5 : n <= 1000 ? 8 : 13
@@ -206,22 +208,25 @@ function meadow(level: Level): BufferGeometry {
   }
   const vertex = (i: number, j: number): Point => ({ x: (i + (hash(i, j, 1) - 0.5) * 0.7) * cell, z: (j + (hash(i, j, 2) - 0.5) * 0.7) * cell })
   for (let i = from; i < to; i++) for (let j = from; j < to; j++) {
+    if ((j - from) % 16 === 0) yield
     const [a, b, c, d] = [vertex(i, j), vertex(i + 1, j), vertex(i, j + 1), vertex(i + 1, j + 1)]
     const paint = (p: Point, q: Point, r: Point) => f.soft([tint(p), tint(q), tint(r)], p.x, 0, p.z, q.x, 0, q.z, r.x, 0, r.z)
     const depth = hilly(a) ? (cell > 6 ? 2 : 1) : 0
     refine(a, c, b, depth, paint)
     refine(b, c, d, depth, paint)
   }
-  return f.build()
+  return yield* f.build()
 }
 
-function roads(level: Level): BufferGeometry {
+function* roads(level: Level): Steps<BufferGeometry> {
   const f = new Faces(level)
   const paths = level.roads.map((r) => ({ path: smoothPath(r.points), width: r.width }))
-  for (const { path, width } of paths) f.ribbon(path, 0, width + 2, 0.03, '#C0B083', 2.2)
-  for (const { path, width } of paths) f.ribbon(path, 0, width - 0.4, 0.05, t.road, 0.9)
+  for (const { path, width } of paths) { yield; f.ribbon(path, 0, width + 2, 0.03, '#C0B083', 2.2) }
+  for (const { path, width } of paths) { yield; f.ribbon(path, 0, width - 0.4, 0.05, t.road, 0.9) }
+  yield
   for (const { path } of paths) for (const side of [-1, 1]) f.ribbon(path, side * 0.95, 0.55, 0.062, '#BBA179', 0.25)
   for (const { path } of paths) f.ribbon(path, 0, 0.5, 0.063, '#D8C49E', 0.5)
+  yield
   // Kerikil dan kikisan bahu jalan, menyatu dengan mesh jalan tanpa collider baru.
   const gravel = createRng(7, `cosmetic/gravel/${level.id}`)
   const stones = ['#A58960', '#DCCA9E', '#B7A075'].map((color) => new Color(color))
@@ -248,6 +253,7 @@ function roads(level: Level): BufferGeometry {
       }
     }
   }
+  yield
   // Retakan rambut tipis di tanah terbuka (jarang, menipis alami di kedua ujung) dan lubang jalan dangkal biasa.
   const { fissures, potholes } = getLevelTerrainHazards(level)
   for (const line of fissures) {
@@ -298,7 +304,7 @@ function roads(level: Level): BufferGeometry {
       f.tri(pebbleCol, 0.95 + c * 0.04, cx - cr, 0.070, cz, cx + cr * 0.75, 0.070, cz + cr * 0.9, cx + cr * 0.45, 0.070, cz - cr * 0.8)
     }
   }
-  return f.build()
+  return yield* f.build()
 }
 
 function runway(f: Mesher, level: Level): void {
@@ -310,7 +316,7 @@ function runway(f: Mesher, level: Level): void {
 }
 
 /** Sawah, genangan, pad, lapangan, dan pagar. Datar, tanpa efek pada collision atau radio. */
-function details(level: Level, strip: boolean): BufferGeometry {
+function* details(level: Level, strip: boolean): Steps<BufferGeometry> {
   const m = new Mesher()
   const rng = createRng(7, `cosmetic/ground/${level.id}`)
   const range = (a: number, b: number) => a + (b - a) * rng.uniform()
@@ -323,6 +329,7 @@ function details(level: Level, strip: boolean): BufferGeometry {
     const d = (p.z1 - p.z0) / rows
     m.flat('#A8966C', (p.x0 + p.x1) / 2, 0.03, (p.z0 + p.z1) / 2, p.x1 - p.x0, p.z1 - p.z0)
     for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+      yield
       const x = p.x0 + (c + 0.5) * w
       const z = p.z0 + (r + 0.5) * d
       const flooded = rng.uniform() < 0.22
@@ -380,16 +387,23 @@ function details(level: Level, strip: boolean): BufferGeometry {
   for (const side of [-1, 1]) m.flat(t.ink, basecamp.x + side * 1.35, 0.09, basecamp.z, 0.62, 3.6)
   m.flat(t.ink, basecamp.x, 0.09, basecamp.z, 2.4, 0.62)
 
+  yield
   const n = level.size
   const gap = n <= 500 ? 5 : 10
   for (let i = 0; i <= n; i += gap) for (const [x, z] of [[i, 0], [i, n], [0, i], [n, i]] as const) m.box('#8A6B4E', x, 0, z, 0.22, 1, 0.22)
   for (const e of [0, n]) for (const y of [0.45, 0.8]) m.box('#A98A65', n / 2, y, e, n, 0.09, 0.07).box('#A98A65', e, y, n / 2, 0.07, 0.09, n)
+  yield
   const built = m.build()
   if (level.relief) {
     const p = built.getAttribute('position')
-    for (let i = 0; i < p.count; i++) p.setY(i, drape(level, p.getX(i), p.getY(i), p.getZ(i)))
+    for (let i = 0; i < p.count; i++) {
+      if (i % 2048 === 0) yield
+      p.setY(i, drape(level, p.getX(i), p.getY(i), p.getZ(i)))
+    }
   }
   return built
 }
 
-export const createGround = (level: Level, strip: boolean): BufferGeometry[] => [meadow(level), roads(level), details(level, strip)]
+export function* groundSteps(level: Level, strip: boolean): Steps<BufferGeometry[]> {
+  return [yield* meadow(level), yield* roads(level), yield* details(level, strip)]
+}

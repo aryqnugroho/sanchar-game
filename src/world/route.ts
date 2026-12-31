@@ -1,3 +1,4 @@
+import { drain, type Steps } from '../core/steps'
 import type { NodeId } from '../core/types'
 import { distanceToPolyline, type Level, type Mission, type Point } from './level'
 import { heightAt } from './relief'
@@ -14,7 +15,7 @@ interface Found { points: Point[], reached: boolean }
  * A* tanpa heuristik pada kisi 2 m di sekitar kedua titik.
  * reachM > 0 berhenti begitu cukup dekat. Bila tujuan tertutup, hasilnya berakhir di titik terdekat yang bisa dicapai.
  */
-function search(level: Level, from: Point, to: Point, reachM: number, preferRoads: boolean): Found {
+function* search(level: Level, from: Point, to: Point, reachM: number, preferRoads: boolean): Steps<Found> {
   const pad = 160
   const x0 = Math.max(0, Math.min(from.x, to.x) - pad)
   const z0 = Math.max(0, Math.min(from.z, to.z) - pad)
@@ -32,6 +33,7 @@ function search(level: Level, from: Point, to: Point, reachM: number, preferRoad
     }
   }
   const ground = level.relief ? Float64Array.from({ length: w * h }, (_, c) => { const p = at(c); return heightAt(level, p.x, p.z) }) : null
+  yield
   const road = new Uint8Array(w * h)
   if (preferRoads) for (const r of level.roads) for (let i = 1; i < r.points.length; i++) {
     const pair = [r.points[i - 1]!, r.points[i]!]
@@ -43,6 +45,7 @@ function search(level: Level, from: Point, to: Point, reachM: number, preferRoad
       }
     }
   }
+  yield
   const cell = (p: Point) => Math.min(h - 1, Math.floor((p.z - z0) / CELL)) * w + Math.min(w - 1, Math.floor((p.x - x0) / CELL))
   const goal = cell(to)
   const start = cell(from)
@@ -54,9 +57,11 @@ function search(level: Level, from: Point, to: Point, reachM: number, preferRoad
   let near = start
   let nearM = Infinity
   let reached = false
+  let visited = 0
   search: for (let b = 0; b < buckets.length; b++) {
     for (const c of buckets[b] ?? []) {
       if (cost[c] !== b) continue
+      if (++visited % 1024 === 0) yield
       const p = at(c)
       const d = c === goal ? 0 : Math.hypot(p.x - to.x, p.z - to.z)
       if (d < nearM) { near = c; nearM = d }
@@ -86,7 +91,7 @@ function search(level: Level, from: Point, to: Point, reachM: number, preferRoad
 
 /** Rute terpendek yang bisa dilalui UGV. Melempar galat bila tujuan tidak terjangkau. */
 export function route(level: Level, from: Point, to: Point): Point[] {
-  const { points, reached } = search(level, from, to, 0, false)
+  const { points, reached } = drain(search(level, from, to, 0, false))
   if (!reached) throw new Error(`${level.id}: (${to.x}, ${to.z}) tidak terjangkau dari (${from.x.toFixed(0)}, ${from.z.toFixed(0)})`)
   return points
 }
@@ -106,7 +111,9 @@ const APPROACH_M = 15
  * Rencana jalan untuk briefing, hanya dari informasi yang boleh dilihat pemain: area perkiraan, tenggat, dan jalan.
  * Node bertenggat khusus didahulukan, node yang menunggu inspeksi kedua diakhirkan, sisanya menurut jarak.
  */
-export function planRoute(m: Mission): Plan {
+export const planRoute = (m: Mission): Plan => plans.get(m.id) ?? drain(planSteps(m))
+
+export function* planSteps(m: Mission): Steps<Plan> {
   const known = plans.get(m.id)
   if (known) return known
   const rank = (id: NodeId) => (m.nodeDeadlineMs[id] !== undefined ? 0 : m.minSampledMs[id] !== undefined ? 2 : 1)
@@ -116,12 +123,12 @@ export function planRoute(m: Mission): Plan {
   const length = (o: typeof nodes) => o.reduce((sum, n, i) => { const p: Point = i === 0 ? spawn : o[i - 1]!.area; return sum + Math.hypot(n.area.x - p.x, n.area.z - p.z) }, 0)
   const best = orders.sort((a, b) => length(a) - length(b))[0]!
   let from: Point = spawn
-  const legs = best.map((n) => {
-    const { points } = search(m.level, from, n.area, APPROACH_M, true)
-    const leg = { to: n.id, points: [{ x: from.x, z: from.z }, ...points] }
+  const legs: Plan['legs'] = []
+  for (const n of best) {
+    const { points } = yield* search(m.level, from, n.area, APPROACH_M, true)
+    legs.push({ to: n.id, points: [{ x: from.x, z: from.z }, ...points] })
     from = points.at(-1) ?? from
-    return leg
-  })
+  }
   const plan = { order: best.map((n) => n.id), legs }
   plans.set(m.id, plan)
   return plan

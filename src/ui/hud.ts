@@ -19,6 +19,9 @@ const kbd = (key: string) => `<kbd class="keyboard-only">${key}</kbd>`
  */
 export const railMarkup = `<span class="rail"><i></i><b></b><i></i><b></b><i></i><b></b><i></i></span>`
 
+/** Piringan joystick: empat panah arah yang samar. */
+const dial = `<svg class="dial" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${[0, 90, 180, 270].map((a) => `<path d="m55.5 14.5 4.5-4.5 4.5 4.5" stroke-width="2" transform="rotate(${a} 60 60)"/>`).join('')}</svg>`
+
 const markup = `
 <div id="hud" lang="en" hidden>
   <section class="mission" aria-label="${label.objectives}">
@@ -62,13 +65,13 @@ const markup = `
 
   <div class="actions">
     <button id="context" class="primary" hidden><span></span>${kbd('F')}</button>
-    <button id="loiter" class="round" aria-label="${label.loiter}" hidden>${icons.loiter}<span class="keyboard-only">${label.loiter}</span>${kbd('L')}</button>
-    <button id="boost" class="round touch-only" aria-label="${label.boost}"><i class="charge"></i>${icons.boost}</button>
+    <button id="loiter" class="round" aria-label="${label.loiter}" hidden>${icons.loiter}<span class="keyboard-only">${label.loiter}</span><small class="touch-only">${label.loiter}</small>${kbd('L')}</button>
+    <button id="boost" class="round touch-only" aria-label="${label.boost}"><i class="charge"></i>${icons.boost}<small>${label.boost}</small></button>
     <button id="climb" class="round touch-only" aria-label="${label.climb}">${icons.up}</button>
     <button id="descend" class="round touch-only" aria-label="${label.descend}">${icons.down}</button>
-    <button id="brake" class="round touch-only" aria-label="${label.brake}">${icons.brake}</button>
+    <button id="brake" class="round touch-only" aria-label="${label.brake}">${icons.brake}<small>${label.brake}</small></button>
   </div>
-  <div id="joystick" class="touch-only" role="img" aria-label="${label.joystick}"><div class="knob"></div></div>
+  <div id="joystick" class="touch-only" role="img" aria-label="${label.joystick}">${dial}<i class="push"></i><div class="knob"><span class="ugv-icon">${icons.ugv}</span><span class="uav-icon"></span></div></div>
   <p class="source">${label.source}</p>
   <div id="markers" aria-hidden="true"></div>
   <p id="announce" class="sr-only" lang="en" role="status"></p>
@@ -136,7 +139,7 @@ export class Hud {
 
   setUav(uav: Snapshot['uav']['type']): void {
     $('hud').dataset.uav = uav
-    $('pick-uav').querySelector('.uav-icon')!.innerHTML = icons[uav]
+    for (const el of document.querySelectorAll('#hud .uav-icon')) el.innerHTML = icons[uav]
     const other = uav === 'multirotor' ? 'fixedwing' : 'multirotor'
     const swap = $('swap-uav')
     swap.innerHTML = `${icons[other]}<span>${other === 'fixedwing' ? 'FW' : 'MR'}</span>`
@@ -233,6 +236,7 @@ export class Hud {
       b.dataset.tone = energy <= 25 ? 'warn' : ''
     }
     const uavActive = s.active === 'uav'
+    $('joystick').dataset.vehicle = s.active
     paint('pick-ugv', s.ugv.energy, s.ugv.recovering ? 'Recovering' : uavActive ? 'Parked' : s.ugv.inWater ? 'In Water' : s.ugv.groundSpeed > 0.3 ? 'Driving' : 'Ready', !uavActive)
     paint('pick-uav', s.uav.energy, s.uav.phase === 'FLY' && s.uav.type === 'multirotor' && s.uav.groundSpeed < 0.3 ? 'Hover' : PHASE_TEXT[s.uav.phase], uavActive)
     text($('speed'), quantity(uavActive ? s.uav.groundSpeed : s.ugv.groundSpeed, 1, 'm/s'))

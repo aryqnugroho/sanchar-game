@@ -5,6 +5,7 @@ import { missions, profiles } from '../content/missions'
 import { PRESETS, type Preset } from '../content/weather-synthetic-v1'
 import { AudioEngine, measurePeak } from './audio/engine'
 import { FixedStepper } from './core/clock'
+import { advance } from './core/steps'
 import { Run, type Poses, type Snapshot } from './core/run'
 import type { Hop, SimEvent, UavType } from './core/types'
 import { GameView, type Overlay } from './rendering/view'
@@ -23,7 +24,7 @@ import { UAV_NAME, desc, label } from './ui/strings'
 import { applyTheme } from './ui/theme'
 import type { Mission, Point } from './world/level'
 import { initPhysics } from './world/physics'
-import { planRoute } from './world/route'
+import { planRoute, planSteps } from './world/route'
 
 const HUD_PERIOD_MS = 100
 const END_DELAY_MS = 1100
@@ -31,6 +32,9 @@ const PREVIEW_MS = 7500
 const OVERLAYS: readonly Overlay[] = ['Normal', 'Coverage', 'Network']
 type PauseReason = 'manual' | 'hidden' | 'stall' | 'context'
 const PAUSE_TEXT: Record<PauseReason, string> = { manual: desc.pauseManual, hidden: desc.pauseHidden, stall: desc.pauseStall, context: desc.pauseContext }
+
+/** Landasan digambar bila misi mengizinkan fixed-wing. */
+const hasStrip = (m: Mission): boolean => m.uavOptions.includes('fixedwing')
 
 /** Tombol panah menggeser rencana misi. Nilainya arah geser kertas. */
 const PAN: Record<string, [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [1, 0], ArrowRight: [-1, 0] }
@@ -109,7 +113,7 @@ export async function start(report: (done: number) => void): Promise<void> {
   }
   for (const type of ['pointerdown', 'keydown'] as const) addEventListener(type, unlock, { capture: true })
 
-  function prepareRun(type = uav, previewLamps = false, deferCompile = false): void {
+  function prepareRun(type = uav, previewLamps = false, deferCompile = false, keepOld = false): void {
     demo = null
     changing = false
     panel.close()
@@ -120,7 +124,7 @@ export async function start(report: (done: number) => void): Promise<void> {
     last = {}
     movedM = 0
     newBest = false
-    view.load(mission.level, type, mission.uavOptions.includes('fixedwing'), mission.conditions, mission.deadlineMs, previewLamps, deferCompile)
+    view.load(mission.level, type, hasStrip(mission), mission.conditions, mission.deadlineMs, previewLamps, deferCompile, keepOld)
   }
 
   // ---------- Latar menu: UGV & UAV organik di peta acak yang berganti musim secara langsung ----------
@@ -157,13 +161,35 @@ export async function start(report: (done: number) => void): Promise<void> {
     applyDemoWeather(trainingMission, preset, blendMs)
   }
 
-  /** Memuat adegan latar (Title atau pratinjau Training) dengan transisi kompositor ringan tanpa membekukan main thread. */
+  /** Sisa waktu per bingkai untuk menyiapkan dunia berikutnya, ms. Lebih longgar saat pemain sudah menunggu. */
+  const PREPARE_MS = { idle: 5, waiting: 9 }
+
+  /** Saat latar menu tenang, dunia Training dan rute peta lain disiapkan di sela bingkai, sehingga perpindahan berikutnya langsung. */
+  async function prepareAhead(token: number): Promise<void> {
+    const wanted = () => token === sceneToken && mode === 'menu' && demo !== null
+    await waitMs(900)
+    if (!wanted()) return
+    if (demo?.kind === 'title') await view.prepare(trainingMission.level, hasStrip(trainingMission), PREPARE_MS.idle, wanted)
+    for (const m of missions) {
+      const plan = planSteps(m)
+      do { await nextFrame(); if (!wanted()) return } while (!advance(plan, PREPARE_MS.idle))
+    }
+  }
+
+  /** Memuat adegan latar (Title atau pratinjau Training). Latar menu yang lama terus bergerak sampai penggantinya siap digambar. */
   async function loadDemo(kind: DemoKind, { softenMs = 150, dissolveMs = 680 }: { softenMs?: number, dissolveMs?: number } = {}): Promise<void> {
     training = null
     const token = ++sceneToken
     pendingDemo = kind
     const hasPrevious = run !== undefined
-    if (hasPrevious) {
+    const live = demo !== null && !changing && !settings.reducedMotion
+    const scene = kind === 'title' ? nextScene() : null
+    const base = scene?.mission ?? trainingMission
+    if (live) {
+      await view.prepare(base.level, hasStrip(base), PREPARE_MS.waiting, () => token === sceneToken && mode === 'menu')
+      if (token !== sceneToken || mode !== 'menu') return
+      freeze()
+    } else if (hasPrevious) {
       changing = true
       if (!still.active) freeze()
       await nextFrame()
@@ -171,24 +197,26 @@ export async function start(report: (done: number) => void): Promise<void> {
       if (token !== sceneToken || mode !== 'menu') return
     }
     let mine: Demo
-    if (kind === 'training') {
+    if (!scene) {
       const cond = PRESETS[weather]
       mission = cond ? { ...trainingMission, conditions: cond } : trainingMission
       prepareRun(aircraft, true, hasPrevious)
       const director = new TitleDirector(mission, TRAINING_PREVIEW_PATH, aircraft, { loop: true, flyUav: false, mood: weather })
       mine = { kind: 'training', director, baseMission: trainingMission, elapsedS: 0 }
     } else {
-      const scene = nextScene()
+      const keepTraining = mission.level === trainingMission.level
       mission = scene.mission
-      prepareRun(scene.uav, true, hasPrevious) // pilihan UAV pemain untuk misi lain tidak berubah
+      prepareRun(scene.uav, true, hasPrevious, keepTraining) // pilihan UAV pemain untuk misi lain tidak berubah
       const director = new TitleDirector(mission, scene.path, scene.uav, { loop: false, flyUav: true, mood: scene.mood, startIndex: scene.startIndex })
       mine = { kind: 'title', director, baseMission: scene.mission, elapsedS: 0 }
     }
     stepper.reset()
     demo = mine
-    changing = true
-    await view.ready()
-    if (token !== sceneToken || demo !== mine) return
+    if (!live) {
+      changing = true
+      await view.ready()
+      if (token !== sceneToken || demo !== mine) return
+    }
     if (kind === 'training') {
       view.setUav(aircraft)
       applyTrainingWeather(weather, 0)
@@ -209,11 +237,16 @@ export async function start(report: (done: number) => void): Promise<void> {
     pendingDemo = null
     changing = false
     paint(run.snapshot(), 0)
-    if (still.active) {
-      await nextFrame()
-      if (token !== sceneToken) return
-      still.release(dissolveMs)
-    }
+    still.release(dissolveMs)
+    void prepareAhead(token)
+  }
+
+  /** Peta lama yang masih tampil dipakai lagi, jadi penggantinya yang sedang disiapkan dibatalkan. */
+  function keepScene(): void {
+    if (!pendingDemo) return
+    sceneToken++
+    pendingDemo = null
+    void prepareAhead(sceneToken)
   }
 
   function freeze(): void {
@@ -352,7 +385,8 @@ export async function start(report: (done: number) => void): Promise<void> {
   function openMenu(): void {
     mode = 'menu'
     hud.hide()
-    if (demo?.kind === 'title' || pendingDemo === 'title') return
+    if (pendingDemo === 'title') return
+    if (demo?.kind === 'title') return keepScene()
     opened = loadDemo('title', { softenMs: run ? 140 : 0, dissolveMs: 680 })
   }
 
@@ -414,6 +448,7 @@ export async function start(report: (done: number) => void): Promise<void> {
     hud.hide()
     show('training', () => trainingScreen(aircraft, weather))
     if (demo?.kind === 'training' && !changing) {
+      keepScene()
       view.setUav(aircraft)
       applyTrainingWeather(weather, 450)
       return
@@ -707,7 +742,10 @@ export async function start(report: (done: number) => void): Promise<void> {
     const hintRect = hintEl.hidden ? null : hintEl.getBoundingClientRect()
     const toolRowRect = document.querySelector('.tool-row')!.getBoundingClientRect()
     const portrait = innerHeight > innerWidth
-    const floorFree = Math.min(deckRect.height ? deckRect.top : innerHeight, actionsRect.height ? actionsRect.top : innerHeight, stickRect.height ? stickRect.top : innerHeight)
+    // Pada potret sentuh dek berdiri di sisi kanan, jadi yang dibatasi lebarnya, bukan tingginya.
+    const sideDeck = portrait && input.touch
+    const deckTop = deckRect.height && !sideDeck ? deckRect.top : innerHeight
+    const floorFree = Math.min(deckTop, actionsRect.height ? actionsRect.top : innerHeight, stickRect.height ? stickRect.top : innerHeight)
     const baseFree = !portrait && innerWidth <= 760
       ? { left: 72, right: 0, top: 20, bottom: deckRect.height ? Math.round((innerHeight - deckRect.top) * 0.45) : 0 }
       : portrait ? { left: 0, right: 0, top: missionRect.bottom, bottom: innerHeight - floorFree } : { left: 0, right: 0, top: 0, bottom: 0 }
@@ -722,21 +760,22 @@ export async function start(report: (done: number) => void): Promise<void> {
     } else {
       cachedFree = baseFree
     }
-    const deckFloor = deckRect.height ? deckRect.top - 24 : innerHeight
+    const deckFloor = deckTop - (deckTop < innerHeight ? 24 : 0)
+    const sideRight = sideDeck ? deckRect.left - 20 : innerWidth
     const actionsFloor = actionsRect.height ? actionsRect.top - 22 : innerHeight
     const stickFloor = stickRect.height ? stickRect.top - 22 : innerHeight
     const safeFloor = Math.min(deckFloor, actionsFloor, stickFloor)
     if (hasPanel) {
       const [x, y] = [cachedFree.left + 30, Math.max(cachedFree.top + 40, hintRect ? hintRect.bottom + 20 : 0)]
       const bottom = Math.min(safeFloor, innerHeight - cachedFree.bottom - 30)
-      cachedSafe = new DOMRect(x, y, Math.max(60, innerWidth - cachedFree.right - 30 - x), Math.max(0, bottom - y))
+      cachedSafe = new DOMRect(x, y, Math.max(60, Math.min(innerWidth - cachedFree.right - 30, sideRight) - x), Math.max(0, bottom - y))
     } else {
       const side = portrait ? 26 : Math.min(innerWidth * 0.3, 380)
-      const top = Math.max(portrait ? cachedFree.top + 128 : 92, hintRect ? hintRect.bottom + 24 : 0)
+      const top = Math.max(portrait ? cachedFree.top + 108 : 92, hintRect ? hintRect.bottom + 24 : 0)
       const bottom = Math.min(safeFloor, innerHeight - cachedFree.bottom - (portrait ? 24 : innerHeight < 400 ? 100 : 120))
       const narrowLandscape = !portrait && innerWidth <= 760
       const left = portrait ? side : narrowLandscape ? missionRect.right + 16 : Math.max(side, missionRect.right + 16)
-      const right = portrait ? innerWidth - side : narrowLandscape ? toolRowRect.left - 16 : Math.min(innerWidth - side, toolRowRect.left - 16)
+      const right = portrait ? Math.min(innerWidth - side, sideRight) : narrowLandscape ? toolRowRect.left - 16 : Math.min(innerWidth - side, toolRowRect.left - 16)
       cachedSafe = new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
     }
     lastHudLayoutKey = `${panel.kind ?? ''}|${hud.layoutKey()}`

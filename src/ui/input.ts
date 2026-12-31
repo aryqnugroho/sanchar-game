@@ -66,12 +66,14 @@ export class PlayerInput {
       element.addEventListener('pointerdown', (e) => {
         if (!this.enabled || this.pointers.has(name)) return
         this.pointers.set(name, e.pointerId)
+        element.dataset.held = 'true' // :active tidak andal saat jari lain menahan joystick
         element.setPointerCapture(e.pointerId)
         this.send()
       })
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) element.addEventListener(type, (e) => {
         if (this.pointers.get(name) !== e.pointerId) return
         this.pointers.delete(name)
+        element.dataset.held = 'false'
         this.send()
       })
     }
@@ -83,6 +85,7 @@ export class PlayerInput {
   clear(): void {
     this.keys.clear()
     this.pointers.clear()
+    for (const element of Object.values(this.options.holds)) element.dataset.held = 'false'
     this.releaseStick()
     this.last = ''
   }
@@ -96,6 +99,8 @@ export class PlayerInput {
     if (length > 1) { x /= length; y /= length }
     this.knob.style.transform = `translate(${x * radius * 0.6}px, ${y * radius * 0.6}px)`
     this.stick = length < DEAD_ZONE ? { x: 0, y: 0 } : { x, y: -y }
+    this.options.joystick.style.setProperty('--turn', `${Math.atan2(x, -y).toFixed(2)}rad`)
+    this.options.joystick.dataset.on = String(length >= DEAD_ZONE)
     this.send()
   }
 
@@ -103,6 +108,7 @@ export class PlayerInput {
     this.stickPointer = null
     this.stick = { x: 0, y: 0 }
     this.knob.style.transform = ''
+    this.options.joystick.dataset.on = 'false'
     this.send()
   }
 

@@ -286,6 +286,8 @@ const inspectHud = (page: Page, touch: boolean) => page.evaluate((min) => {
       if (hits(a.r, b.r)) out.push(`${a.s} × ${b.s}`)
     }
   })
+  // Pemilih kendaraan berada di sisi kanan pada layar sentuh, sehingga jalur di depan kendaraan terbuka.
+  if (min && document.querySelector('.deck')!.getBoundingClientRect().left < innerWidth / 2) out.push('.deck menutup tengah layar')
   const hops = [...document.querySelectorAll<HTMLElement>('#links .hop')].filter((e) => e.getBoundingClientRect().width > 0)
   if (hops.length !== (compact ? 1 : 3)) out.push(`ringkasan hop ${hops.length}`)
   for (const e of document.querySelectorAll<HTMLElement>('#links b, #links em, #tracks .packet')) if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(`${e.textContent} teks meluap`)
@@ -598,6 +600,40 @@ test('Layar muat menampilkan rantai sinyal dan kiat selama kode diunduh, lalu pe
   release()
   await expect(page.locator('#boot')).toHaveCount(0, { timeout: 20_000 })
   await expect(act(page, 'start')).toBeVisible()
+})
+
+test('Title ke Training dan kembali: latar lama terus bergerak sampai adegan baru siap', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#boot')).toHaveCount(0, { timeout: 20_000 })
+  /** Waktu terlama gambar diam menutup penuh dunia, ms. */
+  const heldAfter = (action: string, arrived: string) => page.evaluate(async ([action, arrived]) => {
+    const still = document.getElementById('still')!
+    const from = window.__sancharTest.mission().id
+    let since: number | null = null
+    let longest = 0
+    document.querySelector<HTMLElement>(`#sheet [data-action="${action}"]`)!.click()
+    const until = performance.now() + 15_000
+    for (let settled = 0; performance.now() < until && settled < 60;) {
+      await new Promise(requestAnimationFrame)
+      const covers = !still.hidden && Number(getComputedStyle(still).opacity) > 0.9
+      if (covers) longest = Math.max(longest, performance.now() - (since ??= performance.now()))
+      else since = null
+      const id = window.__sancharTest.mission().id
+      if (still.hidden && (arrived ? id === arrived : id !== from)) settled++
+    }
+    return { longest, id: window.__sancharTest.mission().id }
+  }, [action, arrived] as const)
+  const there = await heldAfter('training', 'Training')
+  expect(there.id).toBe('Training')
+  expect(there.longest).toBeLessThan(500)
+  const back = await heldAfter('back', '')
+  expect(back.id).not.toBe('Training')
+  expect(back.longest).toBeLessThan(500)
+  // Berubah pikiran di tengah perpindahan tetap berakhir di latar Title.
+  await act(page, 'training').click()
+  await sheet(page, 'training').locator('.back').click()
+  await expect.poll(() => page.evaluate(() => window.__sancharTest.mission().id), { timeout: 15_000 }).not.toBe('Training')
+  await expect(page.locator('#still')).toBeHidden()
 })
 
 test('Layar muat menawarkan muat ulang bila kode gagal diunduh', async ({ page }) => {

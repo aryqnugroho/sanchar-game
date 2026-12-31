@@ -1,10 +1,11 @@
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, InstancedMesh, Matrix4, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Points, Quaternion, SphereGeometry, Vector3, type Material } from 'three'
 import { createRng } from '../core/rng'
+import { drain, type Steps } from '../core/steps'
 import { distanceToPolyline, type Area, type Level, type Point } from '../world/level'
 import { heightAt } from '../world/relief'
 import type { Atmosphere } from './atmosphere'
 import { glowMaterial, glowPoints, lightPools } from './lights'
-import { createGround, noise, puddleContour } from './ground'
+import { groundSteps, noise, puddleContour } from './ground'
 import {
   createFoliageMaterial,
   createGroundMaterial,
@@ -158,7 +159,10 @@ function chunked(level: Level, group: Group, shape: BufferGeometry, items: Item[
   }
 }
 
-export function createWorld(level: Level, detail: number, strip: boolean): WorldModel {
+export const createWorld = (level: Level, detail: number, strip: boolean): WorldModel => drain(worldSteps(level, detail, strip))
+
+/** Membangun dunia sedikit demi sedikit, supaya adegan yang sedang tampil tetap bergerak. */
+export function* worldSteps(level: Level, detail: number, strip: boolean): Steps<WorldModel> {
   const group = new Group()
   const uniforms = createWorldUniforms()
   const rng = createRng(7, `cosmetic/world/${level.id}`)
@@ -169,7 +173,7 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
 
   const groundMat = own(createGroundMaterial(uniforms))
   const layerMat = own(createGroundMaterial(uniforms, true))
-  for (const [i, geometry] of createGround(level, strip).entries()) {
+  for (const [i, geometry] of (yield* groundSteps(level, strip)).entries()) {
     const mesh = new Mesh(geometry, i && level.relief ? layerMat : groundMat)
     mesh.renderOrder = 3 - i // setelah bangunan, lapisan teratas dahulu, supaya piksel yang tertutup tidak dihitung
     mesh.receiveShadow = true
@@ -190,10 +194,16 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     fadePool.push(mat)
   }
 
-  const buildings = level.structures.filter(canHide).map((s) => createStructure(s, level, sharedMaterial))
-  for (const b of buildings) group.add(b.mesh)
+  const buildings: BuiltStructure[] = []
+  for (const s of level.structures) if (canHide(s)) {
+    yield
+    const b = createStructure(s, level, sharedMaterial)
+    buildings.push(b)
+    group.add(b.mesh)
+  }
   const rest = new Mesher()
-  for (const s of level.structures) if (!canHide(s)) { rest.lift = s.base ?? 0; paintStructure(rest, s, level) }
+  for (const s of level.structures) if (!canHide(s)) { yield; rest.lift = s.base ?? 0; paintStructure(rest, s, level) }
+  yield
   if (!rest.empty) {
     const mesh = new Mesh(rest.build(), sharedMaterial)
     mesh.castShadow = mesh.receiveShadow = true
@@ -223,6 +233,7 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     group.add(mesh)
   }
 
+  yield
   // Lampu penanda menara radio posko dan LED status tiap sensor lapangan agar dunia terasa hidup.
   const beacons: MeshBasicMaterial[] = []
   const masts: Group[] = []
@@ -261,7 +272,8 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
   const shapes = treeGeometries()
   const kinds: Item[][] = [[], [], []]
   trees.forEach((p, i) => kinds[i % 7 === 6 ? 2 : noise(p.x / 30, p.z / 30, 22) > 0.5 ? 0 : 1]!.push(p))
-  shapes.forEach((shape, i) => chunked(level, group, shape, kinds[i]!, true, treeMat))
+  for (const [i, shape] of shapes.entries()) { yield; chunked(level, group, shape, kinds[i]!, true, treeMat) }
+  yield
 
   // Rumput dan semak rendah hanya tekstur visual, tidak menghalangi gerak maupun radio.
   const small: Item[][] = [[], [], [], []]
@@ -275,6 +287,7 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     return { x: a.x + (b.x - a.x) * t + range(-65, 65), z: a.z + (b.z - a.z) * t + range(-65, 65) }
   }
   for (let i = 0; i < wanted; i++) {
+    if (i % 128 === 0) yield
     const p = n > 500 && i % 5 ? nearRoute() : { x: range(2, n - 2), z: range(2, n - 2) }
     if (p.x < 2 || p.z < 2 || p.x > n - 2 || p.z > n - 2) continue
     if (noise(p.x / 11, p.z / 11, 23) < 0.36 || !isOpen(level, p)) continue
@@ -285,7 +298,8 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
   for (const s of level.structures) if (s.kind === 'grove') for (let i = 0; i < (s.x1 - s.x0) * (s.z1 - s.z0) / 14; i++) small[1]!.push(item(range(s.x0, s.x1), range(s.z0, s.z1), 0.8, 1.5))
   const grassMat = own(createFoliageMaterial(uniforms, 0.058))
   const rockMat = own(createStructureMaterial(uniforms))
-  smallGeometries().forEach((shape, i) => chunked(level, group, shape, small[i]!, i === 1 || i === 2, i === 2 ? rockMat : grassMat))
+  for (const [i, shape] of smallGeometries().entries()) { yield; chunked(level, group, shape, small[i]!, i === 1 || i === 2, i === 2 ? rockMat : grassMat) }
+  yield
   const puddleProps = buildPuddleEdgeProps(level)
   if (puddleProps.reeds) {
     const mesh = new Mesh(puddleProps.reeds, grassMat)
@@ -299,6 +313,7 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     group.add(mesh)
   }
 
+  yield
   const footprints = level.structures.filter((s) => !['trunk', 'grove', 'river', 'hill', 'rubble'].includes(s.kind))
     .map((s) => ({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2, w: s.x1 - s.x0, d: s.z1 - s.z0, reach: Math.min(1.9, 0.5 + s.height * 0.16), power: 0.5 }))
   const canopies = trees.map((p, i) => ({ x: p.x, z: p.z, w: 0.6 * p.scale, d: 0.6 * p.scale, reach: (i % 7 === 6 ? 1.2 : 1.8) * p.scale, power: 0.42 }))
@@ -307,6 +322,7 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
   own(contactMat)
   group.add(contact)
 
+  yield
   const { glow, pools } = villageLights(level, group)
   if (glow) own(glow)
   if (pools) own(pools)
