@@ -141,6 +141,17 @@ function meadow(level: Level): BufferGeometry {
   const shade = new Color()
   const grassy = new Color('#CBD08F')
   const soil = new Color('#A08A5E')
+  const roadBounds = level.roads.map((road) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+    for (const p of road.points) {
+      if (p.x < x0) x0 = p.x
+      if (p.x > x1) x1 = p.x
+      if (p.z < z0) z0 = p.z
+      if (p.z > z1) z1 = p.z
+    }
+    const pad = road.width / 2 + 6
+    return { road, x0: x0 - pad, x1: x1 + pad, z0: z0 - pad, z1: z1 + pad }
+  })
   /** Membelah bidang di atas bukit. Tepinya setinggi 0, jadi sambungan dengan bidang besar tetap rapat. */
   const refine = (p: Point, q: Point, r: Point, depth: number, draw: (p: Point, q: Point, r: Point) => void): void => {
     if (depth === 0) return draw(p, q, r)
@@ -163,7 +174,10 @@ function meadow(level: Level): BufferGeometry {
       if (out > 0) shade.lerp(far, Math.min(0.75, 0.35 + out / 90) + 0.25 * Math.max(0, Math.min(1, (out - 90) / 70)))
       else {
         let near = Infinity
-        for (const road of level.roads) near = Math.min(near, distanceToPolyline({ x, z }, road.points) - road.width / 2)
+        for (const rb of roadBounds) {
+          if (x < rb.x0 || x > rb.x1 || z < rb.z0 || z > rb.z1) continue
+          near = Math.min(near, distanceToPolyline({ x, z }, rb.road.points) - rb.road.width / 2)
+        }
         if (near < 6) shade.lerp(dry, 0.55 * (1 - Math.max(0, near) / 6))
       }
       const h = heightAt(level, x, z)

@@ -25,6 +25,9 @@ interface Item extends Point { scale: number, turn: number }
 export interface WorldModel {
   group: Group
   buildings: BuiltStructure[]
+  sharedMaterial: MeshStandardMaterial
+  acquireFadeMaterial(): MeshStandardMaterial
+  releaseFadeMaterial(mat: MeshStandardMaterial): void
   /** Menyelaraskan permukaan dan lampu desa dengan cuaca. Aman dipanggil tiap bingkai. */
   setAir(air: Atmosphere, rain: number, pxPerM: number): void
   update(timeS: number, calm: boolean): void
@@ -164,15 +167,26 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     group.add(mesh)
   }
 
-  const buildings = level.structures.filter(canHide).map((s) => createStructure(s, level, uniforms))
-  for (const b of buildings) {
-    ownedMaterials.add(b.material)
-    group.add(b.mesh)
+  const sharedMaterial = own(createStructureMaterial(uniforms))
+  const fadePool: MeshStandardMaterial[] = []
+  const acquireFadeMaterial = (): MeshStandardMaterial => {
+    const reused = fadePool.pop()
+    if (reused) { reused.transparent = true; return reused }
+    const mat = own(createStructureMaterial(uniforms))
+    mat.transparent = true
+    return mat
   }
+  const releaseFadeMaterial = (mat: MeshStandardMaterial): void => {
+    mat.opacity = 1
+    fadePool.push(mat)
+  }
+
+  const buildings = level.structures.filter(canHide).map((s) => createStructure(s, level, sharedMaterial))
+  for (const b of buildings) group.add(b.mesh)
   const rest = new Mesher()
   for (const s of level.structures) if (!canHide(s)) { rest.lift = s.base ?? 0; paintStructure(rest, s, level) }
   if (!rest.empty) {
-    const mesh = new Mesh(rest.build(), own(createStructureMaterial(uniforms)))
+    const mesh = new Mesh(rest.build(), sharedMaterial)
     mesh.castShadow = mesh.receiveShadow = true
     group.add(mesh)
   }
@@ -282,6 +296,9 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
   return {
     group,
     buildings,
+    sharedMaterial,
+    acquireFadeMaterial,
+    releaseFadeMaterial,
     setAir(air, rain, pxPerM) {
       uniforms.uCloud.value = air.cloud
       uniforms.uWet.value = uniforms.uRain.value = rain
@@ -377,10 +394,34 @@ function basecampFlag(level: Level, group: Group, uniforms: ReturnType<typeof cr
   group.add(flag)
 }
 
+const roadBoundCache = new WeakMap<Level, { road: Level['roads'][number], x0: number, x1: number, z0: number, z1: number }[]>()
+function getRoadBounds(level: Level) {
+  let cached = roadBoundCache.get(level)
+  if (cached) return cached
+  cached = level.roads.map((road) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+    for (const p of road.points) {
+      if (p.x < x0) x0 = p.x
+      if (p.x > x1) x1 = p.x
+      if (p.z < z0) z0 = p.z
+      if (p.z > z1) z1 = p.z
+    }
+    const pad = road.width / 2 + 1.2
+    return { road, x0: x0 - pad, x1: x1 + pad, z0: z0 - pad, z1: z1 + pad }
+  })
+  roadBoundCache.set(level, cached)
+  return cached
+}
+
 function isOpen(level: Level, p: Point): boolean {
   const near = (b: { x0: number, x1: number, z0: number, z1: number }, m: number) => p.x > b.x0 - m && p.x < b.x1 + m && p.z > b.z0 - m && p.z < b.z1 + m
-  return !level.structures.some((s) => s.kind !== 'grove' && near(s, 0.8)) && !level.paddies.some((b) => near(b, 0.6)) && !level.water.some((b) => near(b, 1))
-    && !level.roads.some((r) => distanceToPolyline(p, r.points) < r.width / 2 + 1.2)
-    && Math.hypot(p.x - level.basecamp.x, p.z - level.basecamp.z) > 9
-    && !(level.field && Math.hypot(p.x - level.field.x, p.z - level.field.z) < level.field.radius + 1)
+  if (Math.hypot(p.x - level.basecamp.x, p.z - level.basecamp.z) <= 9) return false
+  if (level.field && Math.hypot(p.x - level.field.x, p.z - level.field.z) < level.field.radius + 1) return false
+  if (level.water.some((b) => near(b, 1)) || level.paddies.some((b) => near(b, 0.6))) return false
+  if (level.structures.some((s) => s.kind !== 'grove' && near(s, 0.8))) return false
+  for (const rb of getRoadBounds(level)) {
+    if (p.x < rb.x0 || p.x > rb.x1 || p.z < rb.z0 || p.z > rb.z1) continue
+    if (distanceToPolyline(p, rb.road.points) < rb.road.width / 2 + 1.2) return false
+  }
+  return true
 }

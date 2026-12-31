@@ -237,22 +237,21 @@ export function createGroundMaterial(uniforms: WorldUniforms, layer = false): Me
     shader.fragmentShader = 'uniform sampler2D uGrain;\n' + SKY_GLSL + 'varying vec3 vSancharWorldPos;\n' + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-       float gClose = texture2D(uGrain, vSancharWorldPos.xz * 0.095).r - 0.5;
+       float sancharGClose = texture2D(uGrain, vSancharWorldPos.xz * 0.095).r - 0.5;
        float gMacro = texture2D(uGrain, vSancharWorldPos.xz * 0.022 + vec2(0.31, 0.17)).r - 0.5;
-       float detailMix = 1.0 + gClose * 0.13 + gMacro * 0.11;
+       float detailMix = 1.0 + sancharGClose * 0.13 + gMacro * 0.11;
        // Tanah basah lebih gelap, dengan cekungan yang mengilap.
-       float pool = uWet * smoothstep(0.02, 0.2, gMacro + gClose * 0.4);
+       float pool = uWet * smoothstep(0.02, 0.2, gMacro + sancharGClose * 0.4);
        diffuseColor.rgb *= detailMix * sancharCloud(vSancharWorldPos.xz) * (1.0 - 0.3 * uWet - 0.16 * pool);`,
     ).replace(
       '#include <roughnessmap_fragment>',
       `#include <roughnessmap_fragment>
-       float gRough = texture2D(uGrain, vSancharWorldPos.xz * 0.075).r - 0.5;
-       roughnessFactor = clamp(roughnessFactor + gRough * 0.14, 0.72, 0.99);
+       roughnessFactor = clamp(roughnessFactor + sancharGClose * 0.14, 0.72, 0.99);
        roughnessFactor = mix(roughnessFactor, 0.62, uWet);
        roughnessFactor = mix(roughnessFactor, 0.2, pool);`,
     )
   }
-  mat.customProgramCacheKey = () => 'sanchar-ground-pbr-v2'
+  mat.customProgramCacheKey = () => 'sanchar-ground-pbr-v3'
   return mat
 }
 
@@ -588,7 +587,9 @@ export function createPuddleWaterMaterial(uniforms: WorldUniforms): MeshStandard
        waterCol = mix(waterCol, vec3(0.52, 0.68, 0.70), sunGrad * 0.24);
        waterCol = mix(waterCol, vec3(0.70, 0.82, 0.83), windRipple * 0.36);
        waterCol = mix(waterCol, vec3(0.84, 0.90, 0.88), shoreShimmer * 0.30);
-       waterCol = mix(waterCol, vec3(0.80, 0.90, 0.94), uRain * 0.55 * (dropRing(wp * 0.62, 1.15) + dropRing(wp * 0.41 + 5.3, 0.9)));
+       if (uRain > 0.01) {
+         waterCol = mix(waterCol, vec3(0.80, 0.90, 0.94), uRain * 0.55 * (dropRing(wp * 0.62, 1.15) + dropRing(wp * 0.41 + 5.3, 0.9)));
+       }
 
        // Warna tepi lumpur basah yang sedikit bertekstur tanah.
        float mudGrain = pNoise(wp * 2.2) - 0.5;

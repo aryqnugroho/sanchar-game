@@ -7,6 +7,15 @@ import { getSoftStreakTexture } from './materials'
 
 const DASHES = 36
 const AXIS = new Vector3(1, 0, 0)
+const ZERO_SCALE = new Vector3(0, 0, 0)
+const STILL_QUAT = new Quaternion()
+const TMP_MAT = new Matrix4()
+const TMP_POS = new Vector3()
+const TMP_VEC = new Vector3()
+const TMP_SCALE = new Vector3()
+const TMP_QUAT = new Quaternion()
+const TMP_EULER = new Euler()
+const TMP_COLOR = new Color()
 
 /** Tinggi tanah untuk semua efek yang menempel di permukaan. Diganti saat peta dimuat. */
 let groundY: (x: number, z: number) => number = () => 0
@@ -37,26 +46,32 @@ export class LinkBeam {
     this.from.copy(from)
     this.to.copy(to)
     this.dashes.visible = quality !== 'OFF'
-    const delta = to.clone().sub(from)
-    const length = delta.length()
-    if (quality !== 'OFF' && length > 0.01) {
-      const turn = new Quaternion().setFromUnitVectors(AXIS, delta.clone().normalize())
-      const m = new Matrix4()
-      const at = new Vector3()
-      const size = new Vector3((length / DASHES) * (quality === 'OK' ? 1.03 : 0.42), thickness, thickness)
-      for (let i = 0; i < DASHES; i++) this.dashes.setMatrixAt(i, m.compose(at.lerpVectors(from, to, (i + 0.5) / DASHES), turn, size))
-      this.dashes.instanceMatrix.needsUpdate = true
+    if (quality !== 'OFF') {
+      TMP_VEC.subVectors(to, from)
+      const length = TMP_VEC.length()
+      if (length > 0.01) {
+        TMP_VEC.divideScalar(length)
+        TMP_QUAT.setFromUnitVectors(AXIS, TMP_VEC)
+        TMP_SCALE.set((length / DASHES) * (quality === 'OK' ? 1.03 : 0.42), thickness, thickness)
+        for (let i = 0; i < DASHES; i++) {
+          this.dashes.setMatrixAt(i, TMP_MAT.compose(TMP_POS.lerpVectors(from, to, (i + 0.5) / DASHES), TMP_QUAT, TMP_SCALE))
+        }
+        this.dashes.instanceMatrix.needsUpdate = true
+      }
     }
-    this.packets = this.packets.filter((p) => {
+    if (!this.packets.length) return
+    let keep = 0
+    for (let i = 0; i < this.packets.length; i++) {
+      const p = this.packets[i]!
       p.ageMs += dtMs
       const k = p.ageMs / 420
       // Paket yang hilang berhenti di tengah jalan.
       p.mesh.position.lerpVectors(this.from, this.to, p.ok ? Math.min(1, k) : Math.min(k, 0.5))
       p.mesh.scale.setScalar(thickness * 3.4 * (p.ok ? 1 : Math.max(0.01, 1.6 - k)))
-      if (k < (p.ok ? 1 : 1.6)) return true
-      this.scene.remove(p.mesh)
-      return false
-    })
+      if (k < (p.ok ? 1 : 1.6)) this.packets[keep++] = p
+      else this.scene.remove(p.mesh)
+    }
+    this.packets.length = keep
   }
 
   send(ok: boolean): void {
@@ -142,6 +157,10 @@ export class Pulse {
   }
 
   update(dtMs: number): void {
+    if (this.ageMs >= 900) {
+      this.ring.visible = false
+      return
+    }
     this.ageMs += dtMs
     const k = this.ageMs / 900
     this.ring.visible = k < 1
@@ -149,7 +168,7 @@ export class Pulse {
     this.ring.material.opacity = Math.max(0, 1 - k)
   }
 
-  clear(): void { this.ageMs = Infinity }
+  clear(): void { this.ageMs = Infinity; this.ring.visible = false }
 }
 
 const PUFFS = 72
@@ -162,17 +181,21 @@ export class Dust {
   private puffs = Array.from({ length: PUFFS }, () => ({ x: 0, z: 0, dx: 0, dz: 0, ageMs: Infinity, lifeMs: 1, size: 0 }))
   private next = 0
   private dueMs = 0
+  private active = false
 
   constructor(scene: Scene) {
     this.mesh = new InstancedMesh(new SphereGeometry(0.5, 7, 5), new MeshBasicMaterial({ color: '#E2D3AF', transparent: true, opacity: 0.2, depthWrite: false }), PUFFS)
     this.mesh.frustumCulled = false
+    this.mesh.visible = false
     scene.add(this.mesh)
   }
 
   /** source null berarti tanpa kepulan baru, misalnya saat Reduced Motion aktif. */
   update(source: DustSource | null, dtMs: number): void {
     this.dueMs -= dtMs
-    if (source && source.dry && source.speed > 2.4 && this.dueMs <= 0) {
+    const spawning = source !== null && source.dry && source.speed > 2.4
+    if (!this.active && !spawning) return
+    if (spawning && this.dueMs <= 0) {
       const { x, z, heading, speed, onRoad, sliding, boosting } = source
       const heavy = (onRoad ? 0.75 : 1.15) * (boosting ? 1.35 : 1) + Math.min(1, sliding / 5) * 0.8
       this.dueMs = 420 / speed / heavy
@@ -181,16 +204,30 @@ export class Dust {
       const drift = 0.6 + speed * 0.07
       this.puffs[this.next] = { x: x - fx * 1.3 - fz * side, z: z - fz * 1.3 + fx * side, dx: -fx * drift, dz: -fz * drift, ageMs: 0, lifeMs: 620 + heavy * 260, size: (0.7 + speed * 0.075) * Math.min(1.7, heavy) }
       this.next = (this.next + 1) % PUFFS
+      this.active = true
+      this.mesh.visible = true
     }
-    const m = new Matrix4()
-    const still = new Quaternion()
-    this.puffs.forEach((p, i) => {
+    if (!this.active) return
+    let alive = 0
+    for (let i = 0; i < PUFFS; i++) {
+      const p = this.puffs[i]!
+      if (p.ageMs >= p.lifeMs) {
+        this.mesh.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
+        continue
+      }
       p.ageMs += dtMs
       const k = p.ageMs / p.lifeMs
-      const s = k < 1 ? p.size * (0.4 + k * 1.5) * Math.min(1, (1 - k) * 2.2) : 0
-      this.mesh.setMatrixAt(i, m.compose(new Vector3(p.x + p.dx * k, groundY(p.x, p.z) + 0.25 + k * 0.9, p.z + p.dz * k), still, new Vector3(s, s * 0.75, s)))
-    })
+      if (k < 1) {
+        const s = p.size * (0.4 + k * 1.5) * Math.min(1, (1 - k) * 2.2)
+        this.mesh.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(p.x + p.dx * k, groundY(p.x, p.z) + 0.25 + k * 0.9, p.z + p.dz * k), STILL_QUAT, TMP_SCALE.set(s, s * 0.75, s)))
+        alive++
+      } else {
+        this.mesh.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
+      }
+    }
     this.mesh.instanceMatrix.needsUpdate = true
+    this.active = alive > 0
+    this.mesh.visible = alive > 0
   }
 }
 
@@ -321,15 +358,6 @@ export class CoverageLayer {
   }
 }
 
-const ZERO_SCALE = new Vector3(0, 0, 0)
-const STILL_QUAT = new Quaternion()
-const TMP_MAT = new Matrix4()
-const TMP_POS = new Vector3()
-const TMP_SCALE = new Vector3()
-const TMP_QUAT = new Quaternion()
-const TMP_EULER = new Euler()
-const TMP_COLOR = new Color()
-
 /** Generator angka acak cepat khusus kosmetik partikel, tidak memengaruhi simulasi. */
 class FxRand {
   private s = 0x51a7c3
@@ -360,6 +388,9 @@ export class WaterSplash {
   private dropDueMs = 0
   private ringDueMs = 0
   private bubbleDueMs = 0
+  private dropsActive = false
+  private ringsActive = false
+  private bubblesActive = false
   private rand = new FxRand()
 
   constructor(scene: Scene) {
@@ -396,6 +427,8 @@ export class WaterSplash {
     for (const r of this.ringData) r.ageMs = Infinity
     for (const b of this.bubbleData) b.ageMs = Infinity
     this.dropDueMs = this.ringDueMs = this.bubbleDueMs = 0
+    this.dropsActive = this.ringsActive = this.bubblesActive = false
+    this.drops.visible = this.rings.visible = this.bubbles.visible = false
     for (let i = 0; i < SPLASH_DROPS; i++) this.drops.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < SPLASH_RINGS; i++) this.rings.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < SPLASH_BUBBLES; i++) this.bubbles.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
@@ -433,6 +466,8 @@ export class WaterSplash {
       }
       this.nextRing = (this.nextRing + 1) % SPLASH_RINGS
     }
+    this.dropsActive = this.ringsActive = true
+    this.drops.visible = this.rings.visible = true
   }
 
   /** Buih udara kecil dan riak rapat di sekitar bodi UGV selama tenggelam ke dasar sungai/laut. */
@@ -454,6 +489,8 @@ export class WaterSplash {
         }
         this.nextBubble = (this.nextBubble + 1) % SPLASH_BUBBLES
       }
+      this.bubblesActive = true
+      this.bubbles.visible = true
     }
     if (this.ringDueMs <= 0) {
       this.ringDueMs = 230
@@ -466,6 +503,8 @@ export class WaterSplash {
         to: 2.6 + (1 - submerge) * 0.95,
       }
       this.nextRing = (this.nextRing + 1) % SPLASH_RINGS
+      this.ringsActive = true
+      this.rings.visible = true
     }
   }
 
@@ -493,10 +532,14 @@ export class WaterSplash {
       }
       this.nextDrop = (this.nextDrop + 1) % SPLASH_DROPS
     }
+    this.dropsActive = true
+    this.drops.visible = true
     const ringTo = Math.min(maxRadius, 2.4 + power * 1.1)
     if (ringTo > 1.05) {
       this.ringData[this.nextRing] = { x, z, ageMs: 0, lifeMs: 740, from: 0.85, to: ringTo }
       this.nextRing = (this.nextRing + 1) % SPLASH_RINGS
+      this.ringsActive = true
+      this.rings.visible = true
     }
   }
 
@@ -532,6 +575,8 @@ export class WaterSplash {
             this.nextDrop = (this.nextDrop + 1) % SPLASH_DROPS
           }
         }
+        this.dropsActive = true
+        this.drops.visible = true
       }
 
       if (this.ringDueMs <= 0) {
@@ -547,60 +592,79 @@ export class WaterSplash {
             to: ringTo,
           }
           this.nextRing = (this.nextRing + 1) % SPLASH_RINGS
+          this.ringsActive = true
+          this.rings.visible = true
         }
       }
     }
 
-    for (let i = 0; i < SPLASH_DROPS; i++) {
-      const p = this.dropData[i]!
-      p.ageMs += dtMs
-      const k = p.ageMs / p.lifeMs
-      if (k < 1) {
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        p.z += p.vz * dt
-        p.vy -= 14.5 * dt
-        const s = p.y > 0.04 ? p.size * (1 - k * 0.65) : 0
-        TMP_MAT.compose(TMP_POS.set(p.x, Math.max(0.06, p.y), p.z), STILL_QUAT, TMP_SCALE.set(s, s * 1.15, s))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.dropsActive) {
+      let alive = 0
+      for (let i = 0; i < SPLASH_DROPS; i++) {
+        const p = this.dropData[i]!
+        p.ageMs += dtMs
+        const k = p.ageMs / p.lifeMs
+        if (k < 1) {
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          p.z += p.vz * dt
+          p.vy -= 14.5 * dt
+          const s = p.y > 0.04 ? p.size * (1 - k * 0.65) : 0
+          TMP_MAT.compose(TMP_POS.set(p.x, Math.max(0.06, p.y), p.z), STILL_QUAT, TMP_SCALE.set(s, s * 1.15, s))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.drops.setMatrixAt(i, TMP_MAT)
       }
-      this.drops.setMatrixAt(i, TMP_MAT)
+      this.drops.instanceMatrix.needsUpdate = true
+      this.dropsActive = this.drops.visible = alive > 0
     }
 
-    for (let i = 0; i < SPLASH_RINGS; i++) {
-      const r = this.ringData[i]!
-      r.ageMs += dtMs
-      const k = r.ageMs / r.lifeMs
-      if (k >= 0 && k < 1) {
-        const ease = 1 - (1 - k) * (1 - k)
-        const rad = r.from + (r.to - r.from) * ease
-        const fade = (1 - k) * (1 - k)
-        // Cincin mengecil tipis mendekati akhir hidupnya dan berada tepat di permukaan air (di bawah papan jembatan).
-        TMP_MAT.compose(TMP_POS.set(r.x, 0.104, r.z), STILL_QUAT, TMP_SCALE.set(rad, 1, rad * (0.9 + 0.1 * fade)))
-        if (fade < 0.12) TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.ringsActive) {
+      let alive = 0
+      for (let i = 0; i < SPLASH_RINGS; i++) {
+        const r = this.ringData[i]!
+        r.ageMs += dtMs
+        const k = r.ageMs / r.lifeMs
+        if (k < 1) alive++
+        if (k >= 0 && k < 1) {
+          const ease = 1 - (1 - k) * (1 - k)
+          const rad = r.from + (r.to - r.from) * ease
+          const fade = (1 - k) * (1 - k)
+          // Cincin mengecil tipis mendekati akhir hidupnya dan berada tepat di permukaan air (di bawah papan jembatan).
+          if (fade >= 0.12) TMP_MAT.compose(TMP_POS.set(r.x, 0.104, r.z), STILL_QUAT, TMP_SCALE.set(rad, 1, rad * (0.9 + 0.1 * fade)))
+          else TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.rings.setMatrixAt(i, TMP_MAT)
       }
-      this.rings.setMatrixAt(i, TMP_MAT)
+      this.rings.instanceMatrix.needsUpdate = true
+      this.ringsActive = this.rings.visible = alive > 0
     }
 
-    for (let i = 0; i < SPLASH_BUBBLES; i++) {
-      const b = this.bubbleData[i]!
-      b.ageMs += dtMs
-      const k = b.ageMs / b.lifeMs
-      if (k < 1) {
-        b.x += b.vx * dt
-        b.z += b.vz * dt
-        const pop = Math.sin(k * Math.PI)
-        const s = b.size * (0.35 + 0.85 * pop)
-        TMP_MAT.compose(TMP_POS.set(b.x, b.y + k * 0.22, b.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.42, s))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.bubblesActive) {
+      let alive = 0
+      for (let i = 0; i < SPLASH_BUBBLES; i++) {
+        const b = this.bubbleData[i]!
+        b.ageMs += dtMs
+        const k = b.ageMs / b.lifeMs
+        if (k < 1) {
+          b.x += b.vx * dt
+          b.z += b.vz * dt
+          const pop = Math.sin(k * Math.PI)
+          const s = b.size * (0.35 + 0.85 * pop)
+          TMP_MAT.compose(TMP_POS.set(b.x, b.y + k * 0.22, b.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.42, s))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.bubbles.setMatrixAt(i, TMP_MAT)
       }
-      this.bubbles.setMatrixAt(i, TMP_MAT)
+      this.bubbles.instanceMatrix.needsUpdate = true
+      this.bubblesActive = this.bubbles.visible = alive > 0
     }
-    this.drops.instanceMatrix.needsUpdate = this.rings.instanceMatrix.needsUpdate = this.bubbles.instanceMatrix.needsUpdate = true
   }
 }
 
@@ -631,6 +695,10 @@ export class ImpactBurst {
   private nextSpark = 0
   private nextPuff = 0
   private nextRing = 0
+  private shardsActive = false
+  private sparksActive = false
+  private puffsActive = false
+  private ringsActive = false
   private rand = new FxRand()
 
   constructor(scene: Scene) {
@@ -676,6 +744,8 @@ export class ImpactBurst {
     for (const s of this.sparkData) s.ageMs = Infinity
     for (const p of this.puffData) p.ageMs = Infinity
     for (const r of this.ringData) r.ageMs = Infinity
+    this.shardsActive = this.sparksActive = this.puffsActive = this.ringsActive = false
+    this.shards.visible = this.sparks.visible = this.puffs.visible = this.rings.visible = false
     for (let i = 0; i < IMPACT_SHARDS; i++) this.shards.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < IMPACT_SPARKS; i++) this.sparks.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < IMPACT_PUFFS; i++) this.puffs.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
@@ -717,6 +787,7 @@ export class ImpactBurst {
       this.nextShard = (this.nextShard + 1) % IMPACT_SHARDS
     }
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true
+    this.shardsActive = this.shards.visible = true
 
     // Percikan api pendek saat benturan pada beton atau logam.
     if (kind !== 'wood' && power > 0.25) {
@@ -736,6 +807,7 @@ export class ImpactBurst {
         }
         this.nextSpark = (this.nextSpark + 1) % IMPACT_SPARKS
       }
+      this.sparksActive = this.sparks.visible = true
     }
 
     const puffCount = Math.round(5 + power * 5)
@@ -755,9 +827,11 @@ export class ImpactBurst {
       }
       this.nextPuff = (this.nextPuff + 1) % IMPACT_PUFFS
     }
+    this.puffsActive = this.puffs.visible = true
 
     this.ringData[this.nextRing] = { x, z, ageMs: 0, lifeMs: 520 + power * 240, from: 0.9, to: 3.4 + power * 2.6 }
     this.nextRing = (this.nextRing + 1) % IMPACT_RINGS
+    this.ringsActive = this.rings.visible = true
   }
 
   /** Semburan kerikil dan debu dari ban saat UGV menghantam lubang retakan gempa bumi. */
@@ -792,6 +866,7 @@ export class ImpactBurst {
       this.nextShard = (this.nextShard + 1) % IMPACT_SHARDS
     }
     if (this.shards.instanceColor) this.shards.instanceColor.needsUpdate = true
+    this.shardsActive = this.shards.visible = true
     for (let i = 0; i < 3; i++) {
       const side = i === 0 ? -1 : i === 1 ? 1 : 0
       this.puffData[this.nextPuff] = {
@@ -807,6 +882,7 @@ export class ImpactBurst {
       }
       this.nextPuff = (this.nextPuff + 1) % IMPACT_PUFFS
     }
+    this.puffsActive = this.puffs.visible = true
   }
 
   /** Gesekan ringan saat bodi UGV menyerempet dinding beton atau pagar. */
@@ -821,6 +897,7 @@ export class ImpactBurst {
       size: 0.55,
     }
     this.nextPuff = (this.nextPuff + 1) % IMPACT_PUFFS
+    this.puffsActive = this.puffs.visible = true
     if (kind !== 'wood') {
       this.sparkData[this.nextSpark] = {
         x, y: 0.62, z,
@@ -831,89 +908,113 @@ export class ImpactBurst {
         lifeMs: 180,
       }
       this.nextSpark = (this.nextSpark + 1) % IMPACT_SPARKS
+      this.sparksActive = this.sparks.visible = true
     }
   }
 
   update(dtMs: number): void {
     const dt = dtMs / 1000
-    for (let i = 0; i < IMPACT_SHARDS; i++) {
-      const s = this.shardData[i]!
-      s.ageMs += dtMs
-      const k = s.ageMs / s.lifeMs
-      if (k < 1) {
-        s.x += s.vx * dt
-        s.y += s.vy * dt
-        s.z += s.vz * dt
-        s.vy -= 17.5 * dt
-        if (s.y < 0.08) {
-          s.y = 0.08
-          s.vy = Math.abs(s.vy) * 0.34
-          s.vx *= 0.62
-          s.vz *= 0.62
+    if (this.shardsActive) {
+      let alive = 0
+      for (let i = 0; i < IMPACT_SHARDS; i++) {
+        const s = this.shardData[i]!
+        s.ageMs += dtMs
+        const k = s.ageMs / s.lifeMs
+        if (k < 1) {
+          s.x += s.vx * dt
+          s.y += s.vy * dt
+          s.z += s.vz * dt
+          s.vy -= 17.5 * dt
+          if (s.y < 0.08) {
+            s.y = 0.08
+            s.vy = Math.abs(s.vy) * 0.34
+            s.vx *= 0.62
+            s.vz *= 0.62
+          }
+          s.rx += s.vrx * dt
+          s.ry += s.vry * dt
+          const shrink = k > 0.68 ? 1 - (k - 0.68) / 0.32 : 1
+          TMP_QUAT.setFromEuler(TMP_EULER.set(s.rx, s.ry, s.rz))
+          TMP_MAT.compose(TMP_POS.set(s.x, groundY(s.x, s.z) + s.y, s.z), TMP_QUAT, TMP_SCALE.set(s.sx * shrink, s.sy * shrink, s.sz * shrink))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
         }
-        s.rx += s.vrx * dt
-        s.ry += s.vry * dt
-        const shrink = k > 0.68 ? 1 - (k - 0.68) / 0.32 : 1
-        TMP_QUAT.setFromEuler(TMP_EULER.set(s.rx, s.ry, s.rz))
-        TMP_MAT.compose(TMP_POS.set(s.x, groundY(s.x, s.z) + s.y, s.z), TMP_QUAT, TMP_SCALE.set(s.sx * shrink, s.sy * shrink, s.sz * shrink))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        this.shards.setMatrixAt(i, TMP_MAT)
       }
-      this.shards.setMatrixAt(i, TMP_MAT)
+      this.shards.instanceMatrix.needsUpdate = true
+      this.shardsActive = this.shards.visible = alive > 0
     }
 
-    for (let i = 0; i < IMPACT_SPARKS; i++) {
-      const p = this.sparkData[i]!
-      p.ageMs += dtMs
-      const k = p.ageMs / p.lifeMs
-      if (k < 1) {
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        p.z += p.vz * dt
-        p.vy -= 14 * dt
-        const spd = Math.hypot(p.vx, p.vz)
-        TMP_QUAT.setFromEuler(TMP_EULER.set(0, Math.atan2(p.vx, p.vz), 0))
-        const len = Math.max(0.4, Math.min(1.8, spd * 0.14)) * (1 - k * 0.65)
-        TMP_MAT.compose(TMP_POS.set(p.x, groundY(p.x, p.z) + Math.max(0.08, p.y), p.z), TMP_QUAT, TMP_SCALE.set(1 - k * 0.6, 1 - k * 0.6, len))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.sparksActive) {
+      let alive = 0
+      for (let i = 0; i < IMPACT_SPARKS; i++) {
+        const p = this.sparkData[i]!
+        p.ageMs += dtMs
+        const k = p.ageMs / p.lifeMs
+        if (k < 1) {
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          p.z += p.vz * dt
+          p.vy -= 14 * dt
+          const spd = Math.hypot(p.vx, p.vz)
+          TMP_QUAT.setFromEuler(TMP_EULER.set(0, Math.atan2(p.vx, p.vz), 0))
+          const len = Math.max(0.4, Math.min(1.8, spd * 0.14)) * (1 - k * 0.65)
+          TMP_MAT.compose(TMP_POS.set(p.x, groundY(p.x, p.z) + Math.max(0.08, p.y), p.z), TMP_QUAT, TMP_SCALE.set(1 - k * 0.6, 1 - k * 0.6, len))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.sparks.setMatrixAt(i, TMP_MAT)
       }
-      this.sparks.setMatrixAt(i, TMP_MAT)
+      this.sparks.instanceMatrix.needsUpdate = true
+      this.sparksActive = this.sparks.visible = alive > 0
     }
 
-    for (let i = 0; i < IMPACT_PUFFS; i++) {
-      const p = this.puffData[i]!
-      p.ageMs += dtMs
-      const k = p.ageMs / p.lifeMs
-      if (k < 1) {
-        p.x += p.vx * dt
-        p.y += p.vy * dt
-        p.z += p.vz * dt
-        p.vx *= Math.exp(-dt * 3.5)
-        p.vz *= Math.exp(-dt * 3.5)
-        const s = p.size * (0.45 + k * 1.45) * Math.min(1, (1 - k) * 2.4)
-        TMP_MAT.compose(TMP_POS.set(p.x, groundY(p.x, p.z) + p.y, p.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.78, s))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.puffsActive) {
+      let alive = 0
+      for (let i = 0; i < IMPACT_PUFFS; i++) {
+        const p = this.puffData[i]!
+        p.ageMs += dtMs
+        const k = p.ageMs / p.lifeMs
+        if (k < 1) {
+          p.x += p.vx * dt
+          p.y += p.vy * dt
+          p.z += p.vz * dt
+          p.vx *= Math.exp(-dt * 3.5)
+          p.vz *= Math.exp(-dt * 3.5)
+          const s = p.size * (0.45 + k * 1.45) * Math.min(1, (1 - k) * 2.4)
+          TMP_MAT.compose(TMP_POS.set(p.x, groundY(p.x, p.z) + p.y, p.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.78, s))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.puffs.setMatrixAt(i, TMP_MAT)
       }
-      this.puffs.setMatrixAt(i, TMP_MAT)
+      this.puffs.instanceMatrix.needsUpdate = true
+      this.puffsActive = this.puffs.visible = alive > 0
     }
 
-    for (let i = 0; i < IMPACT_RINGS; i++) {
-      const r = this.ringData[i]!
-      r.ageMs += dtMs
-      const k = r.ageMs / r.lifeMs
-      if (k < 1) {
-        const ease = 1 - (1 - k) * (1 - k)
-        const rad = r.from + (r.to - r.from) * ease
-        if (1 - k > 0.1) TMP_MAT.compose(TMP_POS.set(r.x, groundY(r.x, r.z) + 0.14, r.z), STILL_QUAT, TMP_SCALE.set(rad, 1, rad))
-        else TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.ringsActive) {
+      let alive = 0
+      for (let i = 0; i < IMPACT_RINGS; i++) {
+        const r = this.ringData[i]!
+        r.ageMs += dtMs
+        const k = r.ageMs / r.lifeMs
+        if (k < 1) {
+          alive++
+          const ease = 1 - (1 - k) * (1 - k)
+          const rad = r.from + (r.to - r.from) * ease
+          if (1 - k > 0.1) TMP_MAT.compose(TMP_POS.set(r.x, groundY(r.x, r.z) + 0.14, r.z), STILL_QUAT, TMP_SCALE.set(rad, 1, rad))
+          else TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.rings.setMatrixAt(i, TMP_MAT)
       }
-      this.rings.setMatrixAt(i, TMP_MAT)
+      this.rings.instanceMatrix.needsUpdate = true
+      this.ringsActive = this.rings.visible = alive > 0
     }
-    this.shards.instanceMatrix.needsUpdate = this.sparks.instanceMatrix.needsUpdate = this.puffs.instanceMatrix.needsUpdate = this.rings.instanceMatrix.needsUpdate = true
   }
 }
 
@@ -1025,6 +1126,8 @@ export class RotorDownwash {
   private nextFleck = 0
   private wispDueMs = 0
   private fleckDueMs = 0
+  private wispsActive = false
+  private flecksActive = false
   private timeS = 0
   private currentIntensity = 0
   private rand = new FxRand()
@@ -1071,6 +1174,8 @@ export class RotorDownwash {
     for (const w of this.wispData) w.ageMs = Infinity
     for (const f of this.fleckData) f.ageMs = Infinity
     this.wispDueMs = this.fleckDueMs = 0
+    this.wispsActive = this.flecksActive = false
+    this.wisps.visible = this.flecks.visible = false
     for (let i = 0; i < WASH_WISPS; i++) this.wisps.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < WASH_FLECKS; i++) this.flecks.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     this.wisps.instanceMatrix.needsUpdate = this.flecks.instanceMatrix.needsUpdate = true
@@ -1119,6 +1224,7 @@ export class RotorDownwash {
         this.wisps.setColorAt(idx, TMP_COLOR.set(col))
         this.nextWisp = (this.nextWisp + 1) % WASH_WISPS
         wispDirty = true
+        this.wispsActive = this.wisps.visible = true
       }
 
       let fleckDirty = false
@@ -1147,9 +1253,16 @@ export class RotorDownwash {
         this.flecks.setColorAt(idx, TMP_COLOR.set(col))
         this.nextFleck = (this.nextFleck + 1) % WASH_FLECKS
         fleckDirty = true
+        this.flecksActive = this.flecks.visible = true
       }
       if (wispDirty && this.wisps.instanceColor) this.wisps.instanceColor.needsUpdate = true
       if (fleckDirty && this.flecks.instanceColor) this.flecks.instanceColor.needsUpdate = true
+    }
+
+    if (targetIntensity === 0 && this.currentIntensity <= 0.012 && !this.wispsActive && !this.flecksActive) {
+      this.currentIntensity = 0
+      this.vortex.visible = this.wisps.visible = this.flecks.visible = false
+      return
     }
 
     // Pemudaran halus pada cakram pusaran agar tidak muncul/hilang mendadak saat naik-turun ketinggian.
@@ -1159,49 +1272,60 @@ export class RotorDownwash {
     this.vortex.material.uniforms.uIntensity!.value = this.currentIntensity
     this.vortex.visible = this.currentIntensity > 0.012
 
-    for (let i = 0; i < WASH_WISPS; i++) {
-      const w = this.wispData[i]!
-      w.ageMs += dtMs
-      const k = w.ageMs / w.lifeMs
-      if (k < 1) {
-        w.x += w.vx * dt
-        // Di tepi luar pusaran angin sedikit melengkung naik seperti torus ground-effect.
-        w.y += (w.vy + k * 0.95) * dt
-        w.z += w.vz * dt
-        const damp = Math.exp(-dt * 2.2)
-        w.vx *= damp
-        w.vz *= damp
-        const env = Math.sin(k * Math.PI)
-        const sLen = w.len * (0.55 + k * 1.15) * env
-        const sWid = w.width * (0.5 + k * 0.85) * env
-        TMP_QUAT.setFromEuler(TMP_EULER.set(0, Math.atan2(w.vx, w.vz), 0))
-        TMP_MAT.compose(TMP_POS.set(w.x, w.y, w.z), TMP_QUAT, TMP_SCALE.set(sWid, Math.max(0.05, sWid * 0.45), sLen))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.wispsActive) {
+      let alive = 0
+      for (let i = 0; i < WASH_WISPS; i++) {
+        const w = this.wispData[i]!
+        w.ageMs += dtMs
+        const k = w.ageMs / w.lifeMs
+        if (k < 1) {
+          w.x += w.vx * dt
+          // Di tepi luar pusaran angin sedikit melengkung naik seperti torus ground-effect.
+          w.y += (w.vy + k * 0.95) * dt
+          w.z += w.vz * dt
+          const damp = Math.exp(-dt * 2.2)
+          w.vx *= damp
+          w.vz *= damp
+          const env = Math.sin(k * Math.PI)
+          const sLen = w.len * (0.55 + k * 1.15) * env
+          const sWid = w.width * (0.5 + k * 0.85) * env
+          TMP_QUAT.setFromEuler(TMP_EULER.set(0, Math.atan2(w.vx, w.vz), 0))
+          TMP_MAT.compose(TMP_POS.set(w.x, w.y, w.z), TMP_QUAT, TMP_SCALE.set(sWid, Math.max(0.05, sWid * 0.45), sLen))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.wisps.setMatrixAt(i, TMP_MAT)
       }
-      this.wisps.setMatrixAt(i, TMP_MAT)
+      this.wisps.instanceMatrix.needsUpdate = true
+      this.wispsActive = this.wisps.visible = alive > 0
     }
 
-    for (let i = 0; i < WASH_FLECKS; i++) {
-      const f = this.fleckData[i]!
-      f.ageMs += dtMs
-      const k = f.ageMs / f.lifeMs
-      if (k < 1) {
-        f.x += f.vx * dt
-        f.y += f.vy * dt
-        f.z += f.vz * dt
-        f.vy -= 7.2 * dt
-        f.rx += 6.5 * dt
-        f.ry += 5.2 * dt
-        const s = f.y > 0.05 ? f.size * (1 - k * 0.65) : 0
-        TMP_QUAT.setFromEuler(TMP_EULER.set(f.rx, f.ry, 0))
-        TMP_MAT.compose(TMP_POS.set(f.x, Math.max(0.08, f.y), f.z), TMP_QUAT, TMP_SCALE.set(s, s * 0.72, s * 1.25))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.flecksActive) {
+      let alive = 0
+      for (let i = 0; i < WASH_FLECKS; i++) {
+        const f = this.fleckData[i]!
+        f.ageMs += dtMs
+        const k = f.ageMs / f.lifeMs
+        if (k < 1) {
+          f.x += f.vx * dt
+          f.y += f.vy * dt
+          f.z += f.vz * dt
+          f.vy -= 7.2 * dt
+          f.rx += 6.5 * dt
+          f.ry += 5.2 * dt
+          const s = f.y > 0.05 ? f.size * (1 - k * 0.65) : 0
+          TMP_QUAT.setFromEuler(TMP_EULER.set(f.rx, f.ry, 0))
+          TMP_MAT.compose(TMP_POS.set(f.x, Math.max(0.08, f.y), f.z), TMP_QUAT, TMP_SCALE.set(s, s * 0.72, s * 1.25))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.flecks.setMatrixAt(i, TMP_MAT)
       }
-      this.flecks.setMatrixAt(i, TMP_MAT)
+      this.flecks.instanceMatrix.needsUpdate = true
+      this.flecksActive = this.flecks.visible = alive > 0
     }
-    this.wisps.instanceMatrix.needsUpdate = this.flecks.instanceMatrix.needsUpdate = true
   }
 }
 
@@ -1226,6 +1350,9 @@ export class PaddySpray {
   private nextMist = 0
   private nextRut = 0
   private lastRut: { x: number, z: number } | null = null
+  private clodsActive = false
+  private bladesActive = false
+  private mistActive = false
   private dueMs = 0
   private rand = new FxRand()
 
@@ -1276,6 +1403,8 @@ export class PaddySpray {
     this.dueMs = 0
     this.lastRut = null
     this.nextRut = 0
+    this.clodsActive = this.bladesActive = this.mistActive = false
+    this.clods.visible = this.blades.visible = this.mist.visible = this.ruts.visible = false
     for (let i = 0; i < PADDY_CLODS; i++) this.clods.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < PADDY_BLADES; i++) this.blades.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
     for (let i = 0; i < PADDY_MIST; i++) this.mist.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE))
@@ -1307,6 +1436,7 @@ export class PaddySpray {
             this.nextRut = (this.nextRut + 1) % PADDY_RUTS
           }
           this.ruts.instanceMatrix.needsUpdate = true
+          this.ruts.visible = true
           this.lastRut = { x: source.x, z: source.z }
         } else if (len >= 4.5) {
           this.lastRut = { x: source.x, z: source.z }
@@ -1371,60 +1501,79 @@ export class PaddySpray {
         }
         this.nextMist = (this.nextMist + 1) % PADDY_MIST
       }
+      this.clodsActive = this.bladesActive = this.mistActive = true
+      this.clods.visible = this.blades.visible = this.mist.visible = true
     }
 
-    for (let i = 0; i < PADDY_CLODS; i++) {
-      const c = this.clodData[i]!
-      c.ageMs += dtMs
-      const k = c.ageMs / c.lifeMs
-      if (k < 1) {
-        c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt
-        c.vy -= 15.5 * dt
-        c.rx += 7 * dt; c.ry += 6 * dt
-        const s = c.y > 0.04 ? c.size * (1 - k * 0.55) : 0
-        TMP_QUAT.setFromEuler(TMP_EULER.set(c.rx, c.ry, 0))
-        TMP_MAT.compose(TMP_POS.set(c.x, Math.max(0.06, c.y), c.z), TMP_QUAT, TMP_SCALE.set(s, s * 0.85, s))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.clodsActive) {
+      let alive = 0
+      for (let i = 0; i < PADDY_CLODS; i++) {
+        const c = this.clodData[i]!
+        c.ageMs += dtMs
+        const k = c.ageMs / c.lifeMs
+        if (k < 1) {
+          c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt
+          c.vy -= 15.5 * dt
+          c.rx += 7 * dt; c.ry += 6 * dt
+          const s = c.y > 0.04 ? c.size * (1 - k * 0.55) : 0
+          TMP_QUAT.setFromEuler(TMP_EULER.set(c.rx, c.ry, 0))
+          TMP_MAT.compose(TMP_POS.set(c.x, Math.max(0.06, c.y), c.z), TMP_QUAT, TMP_SCALE.set(s, s * 0.85, s))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.clods.setMatrixAt(i, TMP_MAT)
       }
-      this.clods.setMatrixAt(i, TMP_MAT)
+      this.clods.instanceMatrix.needsUpdate = true
+      this.clodsActive = this.clods.visible = alive > 0
     }
 
-    for (let i = 0; i < PADDY_BLADES; i++) {
-      const b = this.bladeData[i]!
-      b.ageMs += dtMs
-      const k = b.ageMs / b.lifeMs
-      if (k < 1) {
-        b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt
-        b.vy -= 10.5 * dt
-        b.vx *= Math.exp(-dt * 2.2)
-        b.vz *= Math.exp(-dt * 2.2)
-        b.rx += b.vrx * dt
-        const s = b.y > 0.04 ? b.size * (1 - k * 0.45) : 0
-        TMP_QUAT.setFromEuler(TMP_EULER.set(b.rx, b.ry, b.rz))
-        TMP_MAT.compose(TMP_POS.set(b.x, Math.max(0.06, b.y), b.z), TMP_QUAT, TMP_SCALE.set(s, s, s))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.bladesActive) {
+      let alive = 0
+      for (let i = 0; i < PADDY_BLADES; i++) {
+        const b = this.bladeData[i]!
+        b.ageMs += dtMs
+        const k = b.ageMs / b.lifeMs
+        if (k < 1) {
+          b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt
+          b.vy -= 10.5 * dt
+          b.vx *= Math.exp(-dt * 2.2)
+          b.vz *= Math.exp(-dt * 2.2)
+          b.rx += b.vrx * dt
+          const s = b.y > 0.04 ? b.size * (1 - k * 0.45) : 0
+          TMP_QUAT.setFromEuler(TMP_EULER.set(b.rx, b.ry, b.rz))
+          TMP_MAT.compose(TMP_POS.set(b.x, Math.max(0.06, b.y), b.z), TMP_QUAT, TMP_SCALE.set(s, s, s))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.blades.setMatrixAt(i, TMP_MAT)
       }
-      this.blades.setMatrixAt(i, TMP_MAT)
+      this.blades.instanceMatrix.needsUpdate = true
+      this.bladesActive = this.blades.visible = alive > 0
     }
 
-    for (let i = 0; i < PADDY_MIST; i++) {
-      const m = this.mistData[i]!
-      m.ageMs += dtMs
-      const k = m.ageMs / m.lifeMs
-      if (k < 1) {
-        m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt
-        m.vx *= Math.exp(-dt * 3)
-        m.vz *= Math.exp(-dt * 3)
-        const s = m.size * (0.45 + k * 1.35) * Math.min(1, (1 - k) * 2.4)
-        TMP_MAT.compose(TMP_POS.set(m.x, m.y, m.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.72, s))
-      } else {
-        TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+    if (this.mistActive) {
+      let alive = 0
+      for (let i = 0; i < PADDY_MIST; i++) {
+        const m = this.mistData[i]!
+        m.ageMs += dtMs
+        const k = m.ageMs / m.lifeMs
+        if (k < 1) {
+          m.x += m.vx * dt; m.y += m.vy * dt; m.z += m.vz * dt
+          m.vx *= Math.exp(-dt * 3)
+          m.vz *= Math.exp(-dt * 3)
+          const s = m.size * (0.45 + k * 1.35) * Math.min(1, (1 - k) * 2.4)
+          TMP_MAT.compose(TMP_POS.set(m.x, m.y, m.z), STILL_QUAT, TMP_SCALE.set(s, s * 0.72, s))
+          alive++
+        } else {
+          TMP_MAT.compose(TMP_POS.set(0, -10, 0), STILL_QUAT, ZERO_SCALE)
+        }
+        this.mist.setMatrixAt(i, TMP_MAT)
       }
-      this.mist.setMatrixAt(i, TMP_MAT)
+      this.mist.instanceMatrix.needsUpdate = true
+      this.mistActive = this.mist.visible = alive > 0
     }
-    this.clods.instanceMatrix.needsUpdate = this.blades.instanceMatrix.needsUpdate = this.mist.instanceMatrix.needsUpdate = true
   }
 }
 

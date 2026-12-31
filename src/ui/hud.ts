@@ -325,7 +325,8 @@ export class Hud {
       seen.add(w.id)
       marker.el.dataset.edge = inside ? '' : x < cx ? 'left' : 'right'
       marker.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
-      const name = compact && w.id.startsWith('n') ? w.id.toUpperCase() : w.text
+      const shortName = compact || (!inside && safe.width < 260)
+      const name = shortName && w.id.startsWith('n') ? w.id.toUpperCase() : w.text
       text(marker.tag, inside ? w.text : `${name} ${Math.round(Math.hypot(w.at.x - me.x, w.at.z - me.z))} m`)
     }
     for (const [id, marker] of this.markers) marker.el.hidden = !seen.has(id)
@@ -343,15 +344,24 @@ export class Hud {
     return marker
   }
 
+  /** Tanda ringkas elemen HUD yang memengaruhi tata letak atau ruang aman kamera/penanda. */
+  layoutKey(): string {
+    const h = (id: string) => ($(id).hidden ? 0 : 1)
+    const hint = $('hint')
+    const packets = document.querySelectorAll('#tracks .packet:not([hidden])').length
+    const compact = $('hud').hasAttribute('data-compact') ? 1 : 0
+    return `${compact}|${h('hint')}:${hint.textContent?.length ?? 0}|${this.extras.length}|${h('context')}|${h('loiter')}|${h('climb')}|${h('descend')}|${h('brake')}|${h('boost')}|${packets}`
+  }
+
   /** Bidang layar yang tidak tertutup HUD, untuk kamera dan penanda. */
   freeArea(): { left: number, right: number, top: number, bottom: number } {
     const portrait = innerHeight > innerWidth
     const top = document.querySelector('.mission')!.getBoundingClientRect()
     const deck = document.querySelector('.deck')!.getBoundingClientRect()
     const actions = document.querySelector('.actions')!.getBoundingClientRect()
-    // Dengan keyboard, tombol aksi berada di atas dek dan ikut dihindari. Dengan sentuh, tombol berada di dalam area jempol.
-    const floor = actions.height && actions.bottom <= deck.top ? actions.top : deck.top
-    if (!portrait && innerWidth <= 760) return { left: 88, right: 0, top: 28, bottom: 0 }
+    const stick = $('joystick').getBoundingClientRect()
+    const floor = Math.min(deck.height ? deck.top : innerHeight, actions.height ? actions.top : innerHeight, stick.height ? stick.top : innerHeight)
+    if (!portrait && innerWidth <= 760) return { left: 72, right: 0, top: 20, bottom: deck.height ? Math.round((innerHeight - deck.top) * 0.45) : 0 }
     return portrait ? { left: 0, right: 0, top: top.bottom, bottom: innerHeight - floor } : { left: 0, right: 0, top: 0, bottom: 0 }
   }
 }

@@ -5,6 +5,7 @@ import type { Level, Point } from '../world/level'
 
 const WARM = '#FFD59A'
 const NODE = '#C4F542'
+const TMP_COL = new Color()
 
 /** Titik cahaya lembut berukuran meter. Satu kali gambar untuk semua titik. */
 export function glowMaterial(): ShaderMaterial {
@@ -32,7 +33,7 @@ export function glowMaterial(): ShaderMaterial {
 export function glowPoints(list: { x: number, y: number, z: number, color: string, size: number }[], material: ShaderMaterial): Points {
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(new Float32Array(list.flatMap((p) => [p.x, p.y, p.z])), 3))
-  g.setAttribute('tint', new BufferAttribute(new Float32Array(list.flatMap((p) => new Color(p.color).toArray())), 3))
+  g.setAttribute('tint', new BufferAttribute(new Float32Array(list.flatMap((p) => TMP_COL.set(p.color).toArray())), 3))
   g.setAttribute('size', new BufferAttribute(new Float32Array(list.map((p) => p.size)), 1))
   const points = new Points(g, material)
   points.frustumCulled = false
@@ -50,12 +51,12 @@ export function lightPools(level: Level, at: (Point & { radius: number, color: s
   const sides = 18
   const rings = [0, 0.12, 0.26, 0.42, 0.6, 0.8, 1].map((r) => [r, fade(1 - r)] as const)
   for (const p of at) {
-    const c = new Color(p.color)
+    TMP_COL.set(p.color)
     const vertex = (i: number, r: number, k: number) => {
       const x = p.x + Math.cos((i / sides) * Math.PI * 2) * r
       const z = p.z + Math.sin((i / sides) * Math.PI * 2) * r
       pos.push(x, heightAt(level, x, z) + 0.24, z)
-      col.push(c.r * k, c.g * k, c.b * k)
+      col.push(TMP_COL.r * k, TMP_COL.g * k, TMP_COL.b * k)
     }
     for (let r = 1; r < rings.length; r++) for (let i = 0; i < sides; i++) {
       const [[r0, k0], [r1, k1]] = [rings[r - 1]!, rings[r]!]
@@ -133,15 +134,20 @@ export class Lamps {
     this.pools = lightPools(level, spots.map((p, i) => ({ x: p.x, z: p.z, radius: i < 3 ? 9 : 17, color: i < 3 ? NODE : WARM })))
     this.group.add(this.pools)
     spots.forEach((p, i) => this.set(i, p.x, heightAt(level, p.x, p.z) + (i < 3 ? 1.6 : 6.2), p.z, i < 3 ? NODE : '#FF9A6B', 0))
+    this.commitGlows()
     this.scene.add(this.group)
   }
 
   private set(i: number, x: number, y: number, z: number, color: string, size: number): void {
     const { position, tint, size: s } = this.glows.geometry.attributes as Record<string, BufferAttribute>
     position!.setXYZ(i, x, y, z)
-    const { r, g, b } = new Color(color)
-    tint!.setXYZ(i, r, g, b)
+    TMP_COL.set(color)
+    tint!.setXYZ(i, TMP_COL.r, TMP_COL.g, TMP_COL.b)
     s!.setX(i, size)
+  }
+
+  private commitGlows(): void {
+    const { position, tint, size: s } = this.glows.geometry.attributes as Record<string, BufferAttribute>
     position!.needsUpdate = tint!.needsUpdate = s!.needsUpdate = true
   }
 
@@ -182,9 +188,11 @@ export class Lamps {
     this.set(8, uav.x, uav.y + 0.6, uav.z, '#EAF2FF', 5 * strobe * nav)
 
     this.pools!.material.opacity = power * (calm ? 0.45 : 0.4 + 0.12 * Math.sin(timeS * 2.4))
+    const sizeAttr = this.glows.geometry.getAttribute('size') as BufferAttribute
     for (let i = 0; i < 4; i++) {
       const pulse = calm ? 0.8 : 0.6 + 0.4 * Math.sin(timeS * 2.4 + i * 1.9)
-      ;(this.glows.geometry.getAttribute('size') as BufferAttribute).setX(i, power * (i < 3 ? 6 : 5) * pulse)
+      sizeAttr.setX(i, power * (i < 3 ? 6 : 5) * pulse)
     }
+    this.commitGlows()
   }
 }

@@ -80,7 +80,7 @@ Panel peta dan telemetri tidak menimpa panel misi, dek, atau tombol aksi pada se
 
 Desktop mulai 1.024 px dengan tinggi minimal 540 px memakai margin 24 px dan minimap 144 px. Layar lainnya memakai margin 12 px ditambah safe area, minimap 88 px, joystick 104 px di kiri bawah dan aksi di kanan bawah. Target sentuh minimal 44 × 44 px dengan sela 8 px. Jangan menutupi pusat layar. Pada tinggi ≤390 px gunakan minimap 72 px, ikon node dalam satu baris, ringkas angka sekunder ke Telemetry, dan tampilkan satu petunjuk di bawah tujuan. Panel panjang dapat digulir. HUD utama tidak menggulir seluruh halaman.
 
-Potret memakai tiga lapis: panel misi selebar layar di atas (waktu, tiga rel node, tombol overlay, telemetri dan jeda), dunia di tengah, lalu dek kendaraan dan zona ibu jari di bawah (joystick kiri, aksi kanan). Kendaraan aktif berada di bidang yang tidak tertutup HUD. Nama overlay menggantikan judul misi. Rotasi menata ulang layar tanpa jeda.
+Potret memakai tiga lapis: panel misi selebar layar di atas (waktu, tiga rel node, tombol overlay, telemetri dan jeda), dunia di tengah, lalu satu baris kendali ringkas di bawah (joystick kiri, dek kendaraan ringkas di tengah, tombol aksi dan `#context` di kanan). Tombol zoom Briefing (`+`, `−`, fit) selalu disusun vertikal di tepi layar agar peta utama tidak tertutup. Kendaraan aktif berada di bidang yang tidak tertutup HUD. Nama overlay menggantikan judul misi. Rotasi menata ulang layar tanpa jeda.
 
 Rel node adalah tanda khas HUD: empat titik Sensor, UGV, UAV, Basecamp. Titik terisi adalah lokasi laporan yang sedang dikejar, garis utuh adalah link yang hidup. Bentuk yang sama dipakai di laporan akhir.
 

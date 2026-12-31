@@ -82,6 +82,12 @@ export async function start(report: (done: number) => void): Promise<void> {
   let weather: Preset = 'Day'
   let newBest = false
   let endsAt = 0
+  let cachedFree = { left: 0, right: 0, top: 0, bottom: 0 }
+  let cachedSafe = new DOMRect()
+  let lastBelow = -1
+  let lastPanelW = -1
+  let lastPanelB = -1
+  let lastHudLayoutKey = ''
   const stepper = new FixedStepper()
   const hud = new Hud(ui)
   const panel = new LivePanel(document.getElementById('hud')!, () => layout())
@@ -257,7 +263,10 @@ export async function start(report: (done: number) => void): Promise<void> {
     if (key === plan.drawn) return
     plan.drawn = key
     const stop = drawPlan(planCanvas, project, mission, planRoute(mission), progress === null ? null : Math.min(1, progress))
-    placeLabels(sheet.querySelectorAll<HTMLElement>('[data-label]'), project, mission, sheet.querySelector('.plan-top')!.getBoundingClientRect().bottom - 30, sheet.querySelector('.plan-bottom')!.getBoundingClientRect().top + 34)
+    const avoid = sheet.querySelector('.plan-tools')?.getBoundingClientRect()
+    const topBar = sheet.querySelector('.plan-top')!.getBoundingClientRect().bottom
+    const bottomBar = sheet.querySelector('.plan-bottom')!.getBoundingClientRect().top
+    placeLabels(sheet.querySelectorAll<HTMLElement>('[data-label]'), project, mission, innerHeight < 540 ? topBar + 14 : topBar - 10, bottomBar + 12, avoid)
     sheet.querySelectorAll<HTMLElement>('[data-stop]').forEach((li) => { li.dataset.now = String(li.dataset.stop === stop) })
   }
 
@@ -322,7 +331,9 @@ export async function start(report: (done: number) => void): Promise<void> {
     if (mode === 'menu') {
       if (plan) {
         const box = (selector: string) => sheet.querySelector(selector)!.getBoundingClientRect()
-        view.setInsets({ left: 24, right: 76, top: box('.plan-top').bottom + 8, bottom: innerHeight - box('.plan-bottom').top - 24 })
+        const tools = box('.plan-tools')
+        const onLeft = tools.left + tools.width / 2 < innerWidth / 2
+        view.setInsets({ left: onLeft ? 68 : 24, right: onLeft ? 24 : 68, top: box('.plan-top').bottom + 8, bottom: innerHeight - box('.plan-bottom').top - 24 })
         if (!plan.moved) Object.assign(plan, fitPlan())
         return
       }
@@ -331,9 +342,9 @@ export async function start(report: (done: number) => void): Promise<void> {
       const wide = r.width < innerWidth * 0.95
       view.setInsets({ left: wide ? r.right : 0, right: 0, top: 0, bottom: wide ? 0 : Math.min(r.height, innerHeight * 0.85) })
     } else {
-      const free = freeArea()
+      const free = cachedFree
       // Potret: kendaraan sedikit di bawah tengah agar tidak tertimpa petunjuk dan penanda di atas.
-      view.setInsets({ ...free, top: free.top + (innerHeight > innerWidth && !panel.kind ? 64 : 0) })
+      view.setInsets({ ...free, top: free.top + (innerHeight > innerWidth && !panel.kind ? 54 : 0) })
     }
   }
 
@@ -514,6 +525,7 @@ export async function start(report: (done: number) => void): Promise<void> {
     hud.setUav(next)
     input.clear()
     hud.update(run.snapshot(), selectHint(run.snapshot(), { mission, training, panel: panel.kind, tutorial: settings.tutorial, touch: input.touch, last, movedM }), training.progress)
+    layout()
     hud.announce(`Switched to ${UAV_NAME[next]}`)
     sheet.querySelectorAll<HTMLElement>('[data-action="swap-uav"]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.arg === next)))
   }
@@ -676,12 +688,58 @@ export async function start(report: (done: number) => void): Promise<void> {
 
   /** Potret dan lanskap sama-sama dapat dimainkan, sehingga rotasi hanya menata ulang layar. */
   function layout(): void {
-    root.toggleAttribute('data-panel', panel.kind !== null)
+    const hasPanel = panel.kind !== null
+    root.toggleAttribute('data-panel', hasPanel)
     hud.setPanel(panel.kind)
-    root.style.setProperty('--below', `${document.querySelector('.mission')!.getBoundingClientRect().bottom}px`)
+    const missionRect = document.querySelector('.mission')!.getBoundingClientRect()
+    const below = Math.round(missionRect.bottom * 10) / 10
+    if (below !== lastBelow) { lastBelow = below; root.style.setProperty('--below', `${below}px`) }
     const box = panel.el.getBoundingClientRect()
-    root.style.setProperty('--panel-w', `${innerWidth > innerHeight && panel.kind ? innerWidth - box.left : 0}px`)
-    root.style.setProperty('--panel-b', `${box.bottom}px`)
+    const panelW = innerWidth > innerHeight && hasPanel ? Math.round((innerWidth - box.left) * 10) / 10 : 0
+    const panelB = Math.round(box.bottom * 10) / 10
+    if (panelW !== lastPanelW) { lastPanelW = panelW; root.style.setProperty('--panel-w', `${panelW}px`) }
+    if (panelB !== lastPanelB) { lastPanelB = panelB; root.style.setProperty('--panel-b', `${panelB}px`) }
+    // Recompute layout bounds once (after CSS variables settle) when HUD is visible.
+    const deckRect = document.querySelector('.deck')!.getBoundingClientRect()
+    const actionsRect = document.querySelector('.actions')!.getBoundingClientRect()
+    const stickRect = document.getElementById('joystick')!.getBoundingClientRect()
+    const hintEl = document.getElementById('hint')!
+    const hintRect = hintEl.hidden ? null : hintEl.getBoundingClientRect()
+    const toolRowRect = document.querySelector('.tool-row')!.getBoundingClientRect()
+    const portrait = innerHeight > innerWidth
+    const floorFree = Math.min(deckRect.height ? deckRect.top : innerHeight, actionsRect.height ? actionsRect.top : innerHeight, stickRect.height ? stickRect.top : innerHeight)
+    const baseFree = !portrait && innerWidth <= 760
+      ? { left: 72, right: 0, top: 20, bottom: deckRect.height ? Math.round((innerHeight - deckRect.top) * 0.45) : 0 }
+      : portrait ? { left: 0, right: 0, top: missionRect.bottom, bottom: innerHeight - floorFree } : { left: 0, right: 0, top: 0, bottom: 0 }
+    if (hasPanel) {
+      if (portrait) cachedFree = { ...baseFree, top: Math.max(baseFree.top, box.bottom) }
+      else {
+        const room = box.left - missionRect.right > 90
+          ? { left: missionRect.right }
+          : { left: missionRect.right / 2, top: missionRect.bottom, bottom: innerHeight - deckRect.top }
+        cachedFree = { ...baseFree, ...room, right: innerWidth - box.left }
+      }
+    } else {
+      cachedFree = baseFree
+    }
+    const deckFloor = deckRect.height ? deckRect.top - 24 : innerHeight
+    const actionsFloor = actionsRect.height ? actionsRect.top - 22 : innerHeight
+    const stickFloor = stickRect.height ? stickRect.top - 22 : innerHeight
+    const safeFloor = Math.min(deckFloor, actionsFloor, stickFloor)
+    if (hasPanel) {
+      const [x, y] = [cachedFree.left + 30, Math.max(cachedFree.top + 40, hintRect ? hintRect.bottom + 20 : 0)]
+      const bottom = Math.min(safeFloor, innerHeight - cachedFree.bottom - 30)
+      cachedSafe = new DOMRect(x, y, Math.max(60, innerWidth - cachedFree.right - 30 - x), Math.max(0, bottom - y))
+    } else {
+      const side = portrait ? 26 : Math.min(innerWidth * 0.3, 380)
+      const top = Math.max(portrait ? cachedFree.top + 128 : 92, hintRect ? hintRect.bottom + 24 : 0)
+      const bottom = Math.min(safeFloor, innerHeight - cachedFree.bottom - (portrait ? 24 : innerHeight < 400 ? 100 : 120))
+      const narrowLandscape = !portrait && innerWidth <= 760
+      const left = portrait ? side : narrowLandscape ? missionRect.right + 16 : Math.max(side, missionRect.right + 16)
+      const right = portrait ? innerWidth - side : narrowLandscape ? toolRowRect.left - 16 : Math.min(innerWidth - side, toolRowRect.left - 16)
+      cachedSafe = new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+    }
+    lastHudLayoutKey = `${panel.kind ?? ''}|${hud.layoutKey()}`
     frameMenu()
   }
   new ResizeObserver(() => { view.resize(); layout(); refresh(); if (plan) plan.drawn = '' }).observe(canvas)
@@ -728,12 +786,12 @@ export async function start(report: (done: number) => void): Promise<void> {
     paintPlan(now)
     if (mode === 'menu') return
     if (mode === 'ending' && now >= endsAt) { mode = 'report'; showReport() }
-    hud.updateMarkers(s, (p, h, absolute) => view.project(p, h, absolute), safeArea())
+    hud.updateMarkers(s, (p, h, absolute) => view.project(p, h, absolute), cachedSafe)
     if (now >= hudDue) {
       hudDue = now + HUD_PERIOD_MS
       if (mode === 'playing') training?.update(s, mission)
       hud.update(s, mode === 'playing' ? selectHint(s, { mission, training, panel: panel.kind, tutorial: settings.tutorial, touch: input.touch, last, movedM }) : null, training?.progress)
-      layout()
+      if (`${panel.kind ?? ''}|${hud.layoutKey()}` !== lastHudLayoutKey) layout()
     }
     panel.update(now)
   }
@@ -754,44 +812,6 @@ export async function start(report: (done: number) => void): Promise<void> {
 
   /** Latar menu melihat sedikit ke depan UGV. */
   const ahead = (u: { x: number, z: number, heading: number }): Point => ({ x: u.x + Math.sin(u.heading) * 9, z: u.z - Math.cos(u.heading) * 9 })
-
-  /** Bidang yang tidak tertutup HUD maupun panel peta atau telemetri. */
-  function freeArea() {
-    const free = hud.freeArea()
-    if (!panel.kind) return free
-    const box = panel.el.getBoundingClientRect()
-    if (innerHeight > innerWidth) return { ...free, top: Math.max(free.top, box.bottom) }
-    const status = document.querySelector('.mission')!.getBoundingClientRect()
-    // Pada ponsel sempit, sela di antara kedua panel terlalu kecil, jadi kendaraan pindah ke bawah panel misi.
-    const room = box.left - status.right > 90 ? { left: status.right } : { left: status.right / 2, top: status.bottom, bottom: innerHeight - document.querySelector('.deck')!.getBoundingClientRect().top }
-    return { ...free, ...room, right: innerWidth - box.left }
-  }
-
-  function safeArea(): DOMRect {
-    const free = freeArea()
-    const portrait = innerHeight > innerWidth
-    // Tombol keyboard dapat naik di atas dek. Penanda berhenti sebelum tombol dan dek,
-    // tanpa menggeser kamera setiap kali aksi tersedia.
-    const actions = document.querySelector('.actions')!.getBoundingClientRect()
-    const deck = document.querySelector('.deck')!.getBoundingClientRect()
-    const deckFloor = deck.height ? deck.top - 32 : innerHeight
-    const floor = !input.touch && actions.height ? Math.min(actions.top - 22, deckFloor) : deckFloor
-    if (panel.kind) {
-      const hint = document.getElementById('hint')!
-      const [x, y] = [free.left + 30, Math.max(free.top + 40, hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 20)]
-      const bottom = Math.min(floor, innerHeight - free.bottom - 30)
-      return new DOMRect(x, y, Math.max(60, innerWidth - free.right - 30 - x), Math.max(0, bottom - y))
-    }
-    const side = portrait ? 26 : Math.min(innerWidth * 0.3, 380)
-    const hint = document.getElementById('hint')!
-    const top = Math.max(portrait ? free.top + 128 : 92, hint.hidden ? 0 : hint.getBoundingClientRect().bottom + 24)
-    const bottom = Math.min(floor, innerHeight - free.bottom - (portrait ? 24 : innerHeight < 400 ? 100 : 120))
-    // Pada lanskap pendek, sisakan ruang untuk lingkar panah di antara kedua panel.
-    const narrow = !portrait && innerWidth <= 640
-    const left = narrow ? document.querySelector('.mission')!.getBoundingClientRect().right + 20 : side
-    const right = narrow ? document.querySelector('.tool-row')!.getBoundingClientRect().left - 20 : innerWidth - side
-    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
-  }
 
   showTitle()
 

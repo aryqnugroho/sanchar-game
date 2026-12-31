@@ -97,15 +97,18 @@ export function drawPlan(canvas: HTMLCanvasElement, project: Project, m: Mission
 }
 
 /** Menempatkan label di dekat titiknya: di atas bila lapang, selain itu di samping, di bawah, atau bersusun ke atas. Titik di balik panel teks tidak berlabel. */
-export function placeLabels(labels: Iterable<HTMLElement>, project: Project, m: Mission, top: number, bottom: number): void {
+export function placeLabels(labels: Iterable<HTMLElement>, project: Project, m: Mission, top: number, bottom: number, avoid?: DOMRect): void {
   const items = [...labels].map((el) => ({ el, p: project(planStop(m, el.dataset.label!)), w: el.offsetWidth })).sort((a, b) => b.p.y - a.p.y)
   const placed: { x: number, y: number, w: number }[] = []
+  const hitsAvoid = (x: number, y: number, w: number) =>
+    !!avoid && avoid.width > 0 && x - w / 2 < avoid.right + 6 && x + w / 2 > avoid.left - 6 && y - 14 < avoid.bottom + 6 && y + 14 > avoid.top - 6
   const free = (x: number, y: number, w: number, self: ScreenPoint) =>
-    y > top && y < bottom - 16 && !placed.some((q) => Math.abs(q.y - y) < 31 && Math.abs(q.x - x) < (q.w + w) / 2 + 4)
+    y > top && y < bottom - 16 && x - w / 2 >= 4 && x + w / 2 <= innerWidth - 4 && !hitsAvoid(x, y, w)
+    && !placed.some((q) => Math.abs(q.y - y) < 31 && Math.abs(q.x - x) < (q.w + w) / 2 + 4)
     && !items.some(({ p }) => p !== self && Math.abs(p.y - y) < 18 && Math.abs(p.x - x) < w / 2 + 4)
   for (const { el, p, w } of items) {
     const seen = p.y > top && p.y < bottom
-    el.style.visibility = seen ? '' : 'hidden'
+    el.style.visibility = seen ? 'visible' : 'hidden'
     if (!seen) continue
     const side = w / 2 + 22
     const spots = [[0, -34], [side, 0], [-side, 0], [0, 34], [side, -32], [-side, -32], [side, 32], [-side, 32], [0, -68], [0, 68]] as const

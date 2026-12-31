@@ -16,6 +16,12 @@ const RAIN_WRAP = 20
 const BREEZE_MS = 5000
 const X_AXIS = new Vector3(1, 0, 0)
 const STILL = new Quaternion()
+const TMP_MAT = new Matrix4()
+const TMP_POS = new Vector3()
+const TMP_SCALE = new Vector3()
+const TMP_VEC_A = new Vector3()
+const TMP_VEC_B = new Vector3()
+const TMP_QUAT = new Quaternion()
 
 export interface FxFrame {
   focus: Vector3
@@ -221,10 +227,13 @@ export class WeatherFx {
     // Miring sebanding angin, dengan jarak jatuh sebagai satuan, sehingga garis selalu searah geraknya.
     const lean = { x: wind.x * 0.035, z: wind.z * 0.035 }
     const fell = (Math.min(f.dtMs, 50) / 1000) * 44
-    this.fallM.add(new Vector3(lean.x * fell, -fell, lean.z * fell))
+    this.fallM.x += lean.x * fell
+    this.fallM.y -= fell
+    this.fallM.z += lean.z * fell
     const level = Math.log2((f.spanM * 1.5) / RAIN_CELL_M)
     const step = Math.floor(level)
     const rainFade = Math.min(1, rain / 0.18)
+    const dropCount = Math.round(RAIN_DROPS * rain * (this.detail ** 1.35))
     this.rain.forEach((layer, i) => {
       const cellM = RAIN_CELL_M * 2 ** (step + 1 + i)
       const weight = i === 0 ? 1 - (level - step) : level - step
@@ -239,12 +248,11 @@ export class WeatherFx {
       u.uAlpha!.value = (0.3 + 0.42 * rain) * rainFade * weight
       layer.visible = weight > 0.01 && rainFade > 0.01
       // Kedua lapisan berbagi geometri, jadi jumlah tetesnya sama.
-      layer.geometry.instanceCount = Math.round(RAIN_DROPS * rain * this.detail)
+      layer.geometry.instanceCount = dropCount
     })
   }
 
   private splash(focus: Vector3, spanM: number, dtMs: number, rain: number): void {
-    const m = new Matrix4()
     const reach = Math.min(130, spanM)
     const size = Math.max(0.22, spanM * 0.004)
     ;(this.drops.material as MeshBasicMaterial).opacity = 0.42 * Math.min(1, rain / 0.22)
@@ -260,7 +268,7 @@ export class WeatherFx {
       }
       const k = d.ageMs / 380
       const s = size * (0.25 + k) * (k > 0.8 ? (1 - k) * 5 : 1)
-      this.drops.setMatrixAt(i, m.compose(new Vector3(d.x, d.y, d.z), STILL, new Vector3(s, 1, s)))
+      this.drops.setMatrixAt(i, TMP_MAT.compose(TMP_POS.set(d.x, d.y, d.z), STILL, TMP_SCALE.set(s, 1, s)))
     }
     this.drops.instanceMatrix.needsUpdate = true
   }
@@ -269,14 +277,23 @@ export class WeatherFx {
     this.mist.visible = f.mist > 0.02
     if (!this.mist.visible) return
     this.mist.material.opacity = 0.34 * f.mist
-    this.mist.count = Math.round(this.mistAt.length * Math.max(0.5, this.detail))
-    const m = new Matrix4()
+    const cap = Math.round(this.mistAt.length * this.detail)
     const t = f.calm ? 0 : f.timeS
-    this.mistAt.slice(0, this.mist.count).forEach((p, i) => {
+    const windSign = Math.sign(wind.x || 1)
+    const maxReach = Math.min(600, f.spanM * 0.9)
+    let out = 0
+    for (let i = 0; i < cap; i++) {
+      const p = this.mistAt[i]!
       const sway = Math.sin(t * 0.05 + p.phase) * 14
-      this.mist.setMatrixAt(i, m.compose(new Vector3(p.x + sway * Math.sign(wind.x || 1), 3.2 + (i % 5) * 0.5, p.z + sway * 0.4), STILL, new Vector3(p.size * 1.5, 1, p.size)))
-    })
-    this.mist.instanceMatrix.needsUpdate = true
+      const mx = p.x + sway * windSign
+      const mz = p.z + sway * 0.4
+      const pad = p.size * 0.8
+      if (Math.abs(mx - f.focus.x) > maxReach + pad || Math.abs(mz - f.focus.z) > maxReach + pad) continue
+      this.mist.setMatrixAt(out++, TMP_MAT.compose(TMP_POS.set(mx, 3.2 + (i % 5) * 0.5, mz), STILL, TMP_SCALE.set(p.size * 1.5, 1, p.size)))
+    }
+    this.mist.count = out
+    this.mist.visible = out > 0
+    if (out > 0) this.mist.instanceMatrix.needsUpdate = true
   }
 
   private lightning({ weather, calm, timeMs }: FxFrame): number {
@@ -291,21 +308,30 @@ export class WeatherFx {
 
   private shape(s: Strike): void {
     const ground = this.level ? heightAt(this.level, s.x, s.z) : 0
-    const m = new Matrix4()
     let i = 0
-    const draw = (from: Vector3, bottom: number, steps: number, thick: number, drift: number) => {
-      let a = from
+    const fork = TMP_VEC_B
+    const draw = (fx: number, fy: number, fz: number, bottom: number, steps: number, thick: number, drift: number) => {
+      let ax = fx
+      let ay = fy
+      let az = fz
+      const stepY = (fy - bottom) / steps
       for (let k = 0; k < steps && i < this.bolt.count; k++) {
-        const b = new Vector3(a.x + (this.rand.uniform() - 0.5) * 13 + drift, a.y - (from.y - bottom) / steps, a.z + (this.rand.uniform() - 0.5) * 13)
-        const d = b.clone().sub(a)
-        this.bolt.setMatrixAt(i++, m.compose(a.clone().add(b).multiplyScalar(0.5), new Quaternion().setFromUnitVectors(X_AXIS, d.clone().normalize()), new Vector3(d.length() * 1.04, thick, thick)))
-        if (k === 5) fork.copy(b)
-        a = b
+        const bx = ax + (this.rand.uniform() - 0.5) * 13 + drift
+        const by = ay - stepY
+        const bz = az + (this.rand.uniform() - 0.5) * 13
+        TMP_VEC_A.set(bx - ax, by - ay, bz - az)
+        const len = TMP_VEC_A.length()
+        if (len > 0.001) {
+          TMP_VEC_A.divideScalar(len)
+          TMP_QUAT.setFromUnitVectors(X_AXIS, TMP_VEC_A)
+          this.bolt.setMatrixAt(i++, TMP_MAT.compose(TMP_POS.set((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5), TMP_QUAT, TMP_SCALE.set(len * 1.04, thick, thick)))
+        }
+        if (k === 5) fork.set(bx, by, bz)
+        ax = bx; ay = by; az = bz
       }
     }
-    const fork = new Vector3()
-    draw(new Vector3(s.x, ground + 150, s.z), ground, 14, 0.9, 0)
-    draw(fork.clone(), ground + 34, 8, 0.45, 5)
+    draw(s.x, ground + 150, s.z, ground, 14, 0.9, 0)
+    draw(fork.x, fork.y, fork.z, ground + 34, 8, 0.45, 5)
     this.bolt.instanceMatrix.needsUpdate = true
   }
 }

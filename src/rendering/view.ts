@@ -767,7 +767,7 @@ export class GameView {
       Object.assign(cam, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 640 })
       cam.updateProjectionMatrix()
     }
-    const step = ((span * 2) / 2048) * 8
+    const step = ((span * 2) / (QUALITY[this.quality].shadow || 2048)) * 8
     const x = Math.round(this.focus.x / step) * step
     const z = Math.round(this.focus.z / step) * step
     const y = Math.round(this.groundAt(this.focus) / step) * step
@@ -782,31 +782,46 @@ export class GameView {
     const reach = 90
     const to = { x: at.x - Math.sin(VIEW_YAW) * Math.cos(pitch) * reach, y: at.y + Math.sin(pitch) * reach, z: at.z + Math.cos(VIEW_YAW) * Math.cos(pitch) * reach }
     for (const b of world.buildings) {
-      const target = active && segmentHitsBox(at, to, b.structure) ? 0.26 : 1
-      const { material } = b
-      if (material.opacity === target) continue
+      const s = b.structure
+      if (b.opacity === 1 && (!active || at.x < s.x0 - 95 || at.x > s.x1 + 95 || at.z < s.z0 - 95 || at.z > s.z1 + 95)) continue
+      const target = active && segmentHitsBox(at, to, s) ? 0.26 : 1
+      if (b.opacity === target) continue
       const step = this.reducedMotion() ? 1 : (dtMs || 16) / FADE_MS
-      material.opacity += Math.sign(target - material.opacity) * Math.min(step, Math.abs(target - material.opacity))
-      if (material.transparent !== material.opacity < 1) {
-        material.transparent = material.opacity < 1
-        material.needsUpdate = true
+      b.opacity += Math.sign(target - b.opacity) * Math.min(step, Math.abs(target - b.opacity))
+      if (b.opacity < 1) {
+        if (!b.fadingMat) {
+          b.fadingMat = world.acquireFadeMaterial()
+          b.mesh.material = b.fadingMat
+        }
+        b.fadingMat.opacity = b.opacity
+      } else if (b.fadingMat) {
+        b.mesh.material = world.sharedMaterial
+        world.releaseFadeMaterial(b.fadingMat)
+        b.fadingMat = null
       }
     }
   }
 
+  private tmpA = new Vector3()
+  private tmpB = new Vector3()
+  private tmpC = new Vector3()
+  private tmpP = new Vector3()
+
   private links({ snapshot: s, dtMs, overlay }: Frame, ground: Point, air: { x: number, y: number, z: number }, playing: boolean, px: number): void {
     const level = this.level!
     const thick = Math.max(0.1, (overlay === 'Network' ? 3 : 1.8) * px)
-    const ugvTop = new Vector3(ground.x, this.groundAt(ground) + 1.9, ground.z)
-    const uavAt = new Vector3(air.x, air.y + 0.9, air.z)
+    this.tmpA.set(ground.x, this.groundAt(ground) + 1.9, ground.z)
+    this.tmpB.set(air.x, air.y + 0.9, air.z)
     const show = (q: LinkQuality): LinkQuality => (playing && overlay !== 'Coverage' ? q : 'OFF')
     s.nodes.forEach((n, i) => {
       const at = level.nodes.find((x) => x.id === n.id)!
-      this.beams.wifi[i]!.update(new Vector3(at.x, this.groundAt(at) + 1.5, at.z), ugvTop, show(n.link === 'DISCONNECTED' ? 'OFF' : n.usable ? 'OK' : 'WEAK'), thick, dtMs)
+      this.tmpC.set(at.x, this.groundAt(at) + 1.5, at.z)
+      this.beams.wifi[i]!.update(this.tmpC, this.tmpA, show(n.link === 'DISCONNECTED' ? 'OFF' : n.usable ? 'OK' : 'WEAK'), thick, dtMs)
     })
-    this.beams.sik.update(ugvTop, uavAt, show(s.sik.state === 'CONNECTED' ? 'OK' : s.sik.state === 'DEGRADED' ? 'WEAK' : 'OFF'), thick, dtMs)
+    this.beams.sik.update(this.tmpA, this.tmpB, show(s.sik.state === 'CONNECTED' ? 'OK' : s.sik.state === 'DEGRADED' ? 'WEAK' : 'OFF'), thick, dtMs)
     const { basecamp } = level
-    this.beams.base.update(uavAt, new Vector3(basecamp.x - 7, 5.8, basecamp.z + 15), show(s.base.up ? 'OK' : 'OFF'), thick, dtMs)
+    this.tmpC.set(basecamp.x - 7, 5.8, basecamp.z + 15)
+    this.beams.base.update(this.tmpB, this.tmpC, show(s.base.up ? 'OK' : 'OFF'), thick, dtMs)
   }
 
   /** Titik tengah dan luas bidikan rencana yang memuat semua titik di area yang tidak tertutup panel. */
@@ -833,8 +848,8 @@ export class GameView {
 
   /** height dihitung dari tanah di titik itu, kecuali absolute true untuk ketinggian terbang. */
   project(p: Point, height = 0, absolute = false): ScreenPoint {
-    const v = new Vector3(p.x, height + (absolute ? 0 : this.groundAt(p)), p.z).project(this.camera)
-    return { x: ((v.x + 1) / 2) * this.size.w, y: ((1 - v.y) / 2) * this.size.h }
+    this.tmpP.set(p.x, height + (absolute ? 0 : this.groundAt(p)), p.z).project(this.camera)
+    return { x: ((this.tmpP.x + 1) / 2) * this.size.w, y: ((1 - this.tmpP.y) / 2) * this.size.h }
   }
 
   get stats() { return this.renderer.info.render }

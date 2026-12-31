@@ -3,7 +3,6 @@ import { createRng, type Rng } from '../core/rng'
 import type { Level, Structure } from '../world/level'
 import { tokens as t } from '../ui/theme'
 import { noise } from './ground'
-import { createStructureMaterial, type WorldUniforms } from './materials'
 import { Mesher } from './mesher'
 
 const PLASTER = '#E2D8C0'
@@ -297,23 +296,22 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
   },
 }
 
-export interface BuiltStructure { structure: Structure, mesh: Mesh, material: MeshStandardMaterial }
+export interface BuiltStructure { structure: Structure, mesh: Mesh, opacity: number, fadingMat: MeshStandardMaterial | null }
 
-/** Bangunan yang dapat menutup kendaraan memperoleh material sendiri agar bisa memudar. */
+/** Bangunan yang dapat menutup kendaraan memperoleh material sendiri saat memudar. */
 export const canHide = (s: Structure): boolean => s.height > 3 && ['school', 'clinic', 'house', 'block', 'tent', 'hill'].includes(s.kind)
 
 export function paintStructure(m: Mesher, s: Structure, level: Level): void {
   painters[s.kind]?.(m, s, createRng(7, `cosmetic/${s.id}`), level)
 }
 
-export function createStructure(s: Structure, level: Level, uniforms: WorldUniforms): BuiltStructure {
+export function createStructure(s: Structure, level: Level, sharedMaterial: MeshStandardMaterial): BuiltStructure {
   const m = new Mesher()
   paintStructure(m, s, level)
-  const material = createStructureMaterial(uniforms)
-  const mesh = new Mesh(m.build(true), material)
+  const mesh = new Mesh(m.build(true), sharedMaterial)
   mesh.position.y = s.base ?? 0
   mesh.castShadow = mesh.receiveShadow = true
-  return { structure: s, mesh, material }
+  return { structure: s, mesh, opacity: 1, fadingMat: null }
 }
 
 /** Kelapa, pohon rindang, dan pisang. Titik asal di pangkal batang. */
