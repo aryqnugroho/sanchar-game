@@ -433,6 +433,12 @@ test('A05 bantuan Loiter hanya tampil untuk UAV sayap tetap dan mengikuti piliha
   await expect(controls).not.toContainText('Loiter')
   await expect(controls).toHaveAttribute('open', '')
   await expect(act(page, 'deploy')).toBeInViewport({ ratio: 1 })
+  const extra = sheet(page, 'briefing').locator('.brief-extra')
+  await extra.locator('summary').click()
+  await expect(extra).toHaveAttribute('open', '')
+  await expect(extra.locator('.notes')).toBeVisible()
+  await expect(act(page, 'deploy')).toBeInViewport({ ratio: 1 })
+  await extra.locator('summary').click()
 })
 
 test('A03 ringkasan hop membuka Telemetry pada tab yang sama, dan fokus keyboard kembali', async ({ page }) => {

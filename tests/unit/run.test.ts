@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { m01 } from '../../content/m01'
+import { m03 } from '../../content/m03'
 import { profiles } from '../../content/missions'
+import { training } from '../../content/training'
 import { FixedStepper, TICK_MS } from '../../src/core/clock'
 import { Run, type RunConfig } from '../../src/core/run'
 import type { Command, ControlInput } from '../../src/core/types'
@@ -80,6 +82,51 @@ describe('T02: collision dan rute', () => {
     stepSeconds(run, 3)
     expect(run.snapshot().ugv).toMatchObject({ inWater: true })
     expect(run.snapshot().ugv.speed).toBeCloseTo(UGV.maxForward * 0.55, 6)
+  })
+
+  it('melintasi sawah terdeteksi sebagai inPaddy di semua peta', () => {
+    const p = m01.level.paddies[0]!
+    const run = new Run(spawnAt((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2))
+    run.step()
+    expect(run.snapshot().ugv).toMatchObject({ inPaddy: true, inWater: false, onRoad: false })
+  })
+
+  it('UGV yang masuk sungai M03 tenggelam dan menggagalkan misi untuk retry dari awal', () => {
+    const run = new Run({
+      mission: { ...m03, level: { ...m03.level, spawn: { x: 233, z: 300, heading: Math.PI / 2 } } },
+      uav: 'multirotor',
+      profiles,
+      runId: 'sink-m03',
+    })
+    drive(run, FORWARD)
+    stepSeconds(run, 1.2)
+    expect(run.snapshot().ugv.sinking).toBe(true)
+    expect(run.snapshot().ugv.submerge).toBeGreaterThan(0)
+    stepSeconds(run, 1.6)
+    expect(run.outcome).toEqual({ status: 'FAILED', reason: 'UGV_SUBMERGED', nodeId: null })
+    expect(run.events.some((e) => e.kind === 'MISSION_FAILED' && e.reason === 'UGV_SUBMERGED')).toBe(true)
+  })
+
+  it('UGV yang masuk laut di Training tenggelam lalu kembali ke titik awal tanpa MISSION_FAILED', () => {
+    const spawn = training.level.spawn
+    const run = new Run({
+      mission: { ...training, level: { ...training.level, spawn: { x: 877, z: 500, heading: Math.PI / 2 } } },
+      uav: 'multirotor',
+      profiles,
+      runId: 'sink-training',
+    })
+    drive(run, FORWARD)
+    stepSeconds(run, 1.2)
+    expect(run.snapshot().ugv.sinking).toBe(true)
+    stepSeconds(run, 1.6)
+    const after = run.snapshot()
+    expect(after.outcome.status).toBe('RUNNING')
+    expect(after.ugv.sinking).toBe(false)
+    expect(after.ugv.x).toBeCloseTo(877, 1)
+    expect(after.ugv.z).toBeCloseTo(500, 1)
+    expect(run.events.some((e) => e.kind === 'RECOVER' && e.reason === 'SUBMERGED_RESET')).toBe(true)
+    expect(run.events.some((e) => e.kind === 'MISSION_FAILED')).toBe(false)
+    expect(spawn.x).toBeGreaterThan(0)
   })
 
 })

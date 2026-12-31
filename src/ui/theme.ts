@@ -13,7 +13,7 @@ export const tokens = {
   signal: '#C4F542',
   warning: '#E5B45E',
   loss: '#C96059',
-  air: '#A9DAEF',
+  air: '#EFECE2',
 } as const
 
 export function applyTheme(root: HTMLElement): void {

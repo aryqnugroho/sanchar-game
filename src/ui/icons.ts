@@ -13,7 +13,7 @@ export const icons = {
   // UGV dan multirotor memakai geometri resmi SANCHAR tanpa perubahan. Asal tercatat di content/assets.json.
   ugv: icon('<rect x="2" y="14.5" width="20" height="5" rx="2.5"/><circle cx="5.8" cy="17" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none"/><circle cx="18.2" cy="17" r="1.1" fill="currentColor" stroke="none"/><path d="M4.2 14.5l2-4.2h11.2l2.4 4.2"/><path d="M8.5 10.3V7.8h5v2.5"/><path d="M16.2 10.3V3.8"/><circle cx="16.2" cy="3.1" r="1.1" fill="currentColor" stroke="none"/>', 1.75),
   multirotor: icon(`<rect x="9.6" y="8.6" width="4.8" height="6.8" rx="1.8"/><path d="M9.9 9.4L5.6 5.6M14.1 9.4L18.4 5.6M9.9 14.6L5.6 18.4M14.1 14.6L18.4 18.4"/>${[[5.6, 5.6], [18.4, 5.6], [5.6, 18.4], [18.4, 18.4]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.1"/><circle cx="${x}" cy="${y}" r="0.85" fill="currentColor" stroke="none"/>`).join('')}`, 1.75),
-  fixedwing: icon('<path d="M12 3.5v17M12 9 2.5 13v1.5L12 13l9.5 1.5V13zM9 20.5h6"/>'),
+  fixedwing: icon('<path d="M12 3C13.4 3 14 4.6 14 7.8L20.9 9.1C21.6 9.2 22 9.8 22 10.5V11.4C22 12.1 21.5 12.6 20.8 12.6L13.7 12.1L13.2 17.4L16.5 17.9C17.1 18 17.5 18.5 17.5 19.1V19.6C17.5 20.2 17 20.6 16.4 20.6L13 20.2Q12 21.2 11 20.2L7.6 20.6C7 20.6 6.5 20.2 6.5 19.6V19.1C6.5 18.5 6.9 18 7.5 17.9L10.8 17.4L10.3 12.1L3.2 12.6C2.5 12.6 2 12.1 2 11.4V10.5C2 9.8 2.4 9.2 3.1 9.1L10 7.8C10 4.6 10.6 3 12 3Z"/><circle cx="12" cy="7.2" r="0.85" fill="currentColor" stroke="none"/>', 1.75),
   back: icon('<path d="M19 12H5M11 5.5 4.5 12l6.5 6.5"/>'),
   boost: icon('<path d="m5 18 7-6.5 7 6.5M5 11.5 12 5l7 6.5"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),

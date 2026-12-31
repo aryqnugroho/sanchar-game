@@ -1,8 +1,9 @@
-import { Mesh, MeshLambertMaterial, PlaneGeometry, type BufferGeometry } from 'three'
+import { Mesh, MeshStandardMaterial, PlaneGeometry, type BufferGeometry } from 'three'
 import { createRng, type Rng } from '../core/rng'
 import type { Level, Structure } from '../world/level'
 import { tokens as t } from '../ui/theme'
 import { noise } from './ground'
+import { createStructureMaterial } from './materials'
 import { Mesher } from './mesher'
 
 const PLASTER = '#E2D8C0'
@@ -267,8 +268,6 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
         for (const k of [-1, 0, 1]) m.box(k ? '#788A48' : '#9EAE60', bx + side * size, 0.08, bz + 1.4, 0.15, 0.6 + stream.uniform() * 0.7, 0.18, { x: k * 0.55, z: k * 0.26 })
       }
     }
-    if (w > 60) for (const [k, o] of [[1.2, '#DCE6E4'], [4.5, '#A9C3C6']] as const) for (let i = 0; i < d / 9; i++) m.flat(o, s.x0 + k + Math.sin(i * 1.7) * 0.7, 0.09, s.z0 + i * 9 + 4.5, 0.5, 7.5, Math.sin(i) * 0.06)
-    for (let i = 0; i < (w * d) / 90; i++) m.flat(i % 3 ? '#7FA2AB' : '#94B5BC', s.x0 + 2 + rng.uniform() * (w - 4), 0.092, s.z0 + 3 + rng.uniform() * (d - 6), 0.22, 2 + rng.uniform() * 4, 0.13 * Math.sin(i))
     // Jembatan putus di setiap ujung jalan yang berhenti di tepi air
     for (const road of level.roads) for (const p of [road.points[0]!, road.points.at(-1)!]) {
       const side = Math.abs(p.x - s.x0) < 5 ? 1 : Math.abs(p.x - s.x1) < 5 ? -1 : 0
@@ -281,7 +280,7 @@ const painters: Partial<Record<Structure['kind'], Painter>> = {
   },
 }
 
-export interface BuiltStructure { structure: Structure, mesh: Mesh, material: MeshLambertMaterial }
+export interface BuiltStructure { structure: Structure, mesh: Mesh, material: MeshStandardMaterial }
 
 /** Bangunan yang dapat menutup kendaraan memperoleh material sendiri agar bisa memudar. */
 export const canHide = (s: Structure): boolean => s.height > 3 && ['school', 'clinic', 'house', 'block', 'tent', 'hill'].includes(s.kind)
@@ -293,7 +292,7 @@ export function paintStructure(m: Mesher, s: Structure, level: Level): void {
 export function createStructure(s: Structure, level: Level): BuiltStructure {
   const m = new Mesher()
   paintStructure(m, s, level)
-  const material = new MeshLambertMaterial({ vertexColors: true })
+  const material = createStructureMaterial()
   const mesh = new Mesh(m.build(true), material)
   mesh.castShadow = mesh.receiveShadow = true
   return { structure: s, mesh, material }

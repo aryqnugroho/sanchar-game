@@ -25,7 +25,7 @@ Definisikan satu sumber token tema. Gunakan CSS custom properties untuk HUD dan 
 | ink / muted | #F6F5F0 / #C6D0C8 | Teks utama dan sekunder |
 | signal | #C4F542 | Kendaraan aktif, fokus, aksi utama dengan teks carbon |
 | warning / loss | #E5B45E / #C96059 | Ikon dan garis. Untuk pesan gunakan ink pada panel. |
-| air | #A9DAEF | Jejak udara dan arah relay |
+| air | #EFECE2 | Jejak udara dan arah relay (putih hangat) |
 
 - Grid 4 px. Gunakan jarak 4, 8, 12, 16, 24, 32 dan 48 px. Radius panel 8 px, tombol 6 px. Batasi elevasi ke dua tingkat. Gunakan garis tipis untuk pemisah atau outline fokus 2 px dengan offset 2 px.
 - Inter untuk UI dan paragraf, JetBrains Mono dengan angka tabular untuk nilai, Montserrat hanya bila panduan logo mengizinkan tipografi pendamping. Jangan mengetik ulang wordmark sebagai pengganti master. Fallback system-ui dan monospace.
@@ -36,31 +36,33 @@ Definisikan satu sumber token tema. Gunakan CSS custom properties untuk HUD dan 
 
 Gunakan kamera orthographic dengan pandangan tetap yang diputar 30° dari utara. Panah N di minimap dan peta menunjukkan arahnya. Sudut turun UGV 52°, multirotor 60°, fixed-wing 65°, peta 90°. Lebar tampilan awal 64/120/260 m pada 16:9. Pertahankan rentang sisi terpendek pada semua rasio, termasuk potret. Gunakan target halus dengan waktu respons sekitar 150 ms. Kamera melihat ke depan dan sedikit melebar sesuai kelajuan. Peralihan kendaraan 600 ms ease-in-out tanpa layar hitam. Reduced Motion menghilangkan perpindahan interpolasi, guncangan dan parallax.
 
-Cahaya hangat dari kiri atas, ambient langit lembut dan bayangan kontak di bawah kendaraan. Gunakan satu arah matahari untuk semua objek. Turunkan detail bayangan sebelum mengurangi keterbacaan kendaraan. Atmosfer berkabut tipis hanya untuk latar jauh. Hindari bloom di HUD. Tidak ada filter yang menyamarkan genangan sebagai jalan.
+Cahaya hangat dari kiri atas, ambient langit lembut, `NeutralToneMapping` + IBL `RoomEnvironment`, tekstur prosedural ruang-dunia pada tanah/bangunan/dedaunan, bayangan lunak (`PCFSoftShadowMap`), dan bayangan kontak lembut di bawah UGV maupun nadir UAV. Gunakan satu arah matahari untuk semua objek. Turunkan detail bayangan sebelum mengurangi keterbacaan kendaraan. Atmosfer berkabut tipis hanya untuk latar jauh. Hindari bloom di HUD. Sungai mengalir animasi ke hilir, laut berombak ke pantai, dan genangan air mengilap dengan riak organik sehingga tidak pernah tersamarkan sebagai jalan.
 
 | Objek | Identitas dari jauh | Gerak dan interaksi |
 |---|---|---|
-| UGV | Badan kotak terang, empat roda gelap, antena dan tanda arah | Roda depan membelok, badan miring saat tikungan, debu dan jejak ban saat selip, pita tipis di belakang saat Boost |
-| Multirotor | Empat lengan dan bayangan rotor | Pitch ringan ketika berakselerasi, bayangan tanah menandai posisi horizontal |
-| Fixed-wing | Sayap panjang dan ekor jelas | Bank mengikuti kurva belok, lintasan proyeksi ketika loiter |
-| Sensor | Tiang pendek dengan badge N1/N2/N3 | Satu pulsa pada paket valid pertama |
-| Posko | Tenda, tiang radio dan pad dengan tanda yang tegas | Lingkar pendekatan hanya muncul saat relevan |
+| UGV | Badan kotak terang, empat roda gelap, antena lentur, lampu rem, dan tanda arah | Roda depan membelok, badan miring saat tikungan, antena melentur mengikuti akselerasi/guncangan, debu dan jejak ban saat selip, melambat (0,55×) dengan percikan air dan riak ombak di genangan, cipratan lumpur dan potongan batang padi saat melintasi sawah, hentakan suspensi depan-belakang di lubang retakan gempa, tenggelam dengan cipratan/buih saat masuk sungai atau laut (memicu gagal/ulang dari awal), serpihan/percikan/recoil bodi saat benturan, pita tipis saat Boost |
+| Multirotor | Empat lengan dan bayangan rotor | Pitch ringan ketika berakselerasi, bayangan kontak nadir menandai posisi horizontal, pusaran angin rotor (downwash shader + hembusan melingkar) terbatas di bawah 20 m AGL atas tanah, sawah, atau air |
+| Fixed-wing | Sayap panjang dan ekor jelas | Bank mengikuti kurva belok, jejak ujung sayap tipis saat melaju cepat atau menikung, lintasan proyeksi ketika loiter |
+| Sensor | Tiang pendek dengan badge N1/N2/N3 dan LED aktif | Satu pulsa pada paket valid pertama |
+| Posko | Tenda, tiang radio berkedip, dan pad dengan tanda yang tegas | Lingkar pendekatan hanya muncul saat relevan |
+
+Detail kehidupan ambient ringan (burung melayang di ketinggian dan dedaunan tertiup angin) aktif di seluruh peta saat Reduced Motion nonaktif.
 
 Bangunan yang menutup pemain memudar lokal sekitar 150 ms. Collider serta volume RF tetap identik. Beri penanda tepi layar bila target di luar layar, jangan tampilkan posisi sensor presisi sebelum ditemukan.
 
 ## 4. Spesifikasi layar
 
-Training berdampingan dengan Mission Select. First Signal menyediakan pilihan UAV dan tiga pengantar singkat. Saat layar pendek, tombol awal tetap didahulukan. Panel samping dapat digulir tanpa bilah gulir. Field Guide memakai bagian yang dapat dibuka sesuai kebutuhan. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya. Pertahankan dunia 3D dan label sumber.
+Training berdampingan dengan Mission Select. First Signal menyediakan pilihan UAV dan tiga pengantar singkat. Saat layar pendek, tombol awal tetap didahulukan. Panel samping memakai scrim gradien penuh setinggi layar agar transisi ke dunia 3D mulus tanpa tepi keras; daftar panjang (Mission Select, Field Guide) digulir di dalam kontainer dengan gradien pudar bawah tanpa bilah gulir. Saat lembar jeda, panduan, atau hasil terbuka, sembunyikan kontrol dan penanda HUD di belakangnya. Pertahankan dunia 3D dan label sumber.
 
-Tombol panah atau H meringkas rincian misi dan petunjuk sambil mempertahankan waktu serta progres ringkas (0/3 atau 0/7). Pada ponsel kecil, panel hidup mendapat ruang dari rincian misi. Panel samping memakai gradien pudar bawah tanpa bilah gulir. Telemetry selalu menampilkan status hop dan jalur pandang (LOS Clear atau Blocked · Trees/Building/Hill), empat metrik per tab kategori (Signal, Quality, Traffic, Packets/Reply), tab Graph pada layar ringkas, kartu penjelasan per metrik dengan warna N/A netral, serta panduan satu baris. Badge tepi minimap dirapikan agar tidak saling bertumpuk. Kendali tetap aktif.
+Tombol panah atau H meringkas rincian misi dan petunjuk sambil mempertahankan waktu serta progres ringkas (0/3 atau 0/7) dengan ruang yang seimbang. Pada layar sentuh lanskap lebar, dek kendaraan diposisikan ringkas di tengah bawah agar tidak menutupi joystick, dan ringkasan link berpindah ke bawah panel misi. Pada ponsel kecil, panel hidup mendapat ruang dari rincian misi. Briefing menaruh catatan misi dan Bonus ke popover `Notes & Bonus` agar `Required Objectives` tetap proporsional dengan panel lain. Scrim atas dan bawah Briefing memudar mulus ke peta. Telemetry selalu menampilkan status hop dan jalur pandang (LOS Clear atau Blocked · Trees/Building/Hill), empat metrik per tab kategori (Signal, Quality, Traffic, Packets/Reply), tab Graph pada layar ringkas, kartu penjelasan per metrik dengan warna N/A netral, area grafik stabil pada desktop, serta panduan satu baris yang selalu utuh. Saat panel terbuka, penanda overlay disembunyikan agar tidak membayang di belakang panel. Animasi panel, tab, dialog, dan lembar memakai transisi GPU-composited halus serta menghormati `prefers-reduced-motion` dan pengaturan `Reduced Motion`. Badge tepi minimap dirapikan agar tidak saling bertumpuk. Kendali tetap aktif.
 
-Detail lingkungan memakai gaya low-poly yang sama. Alur air, pasir dan rumpun tepi sungai mengikuti batas air. Kerikil menandai bahu jalan. Detail atap, panel surya dan ventilasi tidak menambah penghalang radio maupun fisika.
+Detail lingkungan memakai gaya low-poly yang sama. Alur air, pasir dan rumpun tepi sungai mengikuti batas air. Genangan air memakai tepi lumpur basah yang memudar halus ke tanah, riak angin memanjang, serta rumpun alang-alang, batu basah, dan daun teratai di tepinya. Retakan rambut pascagempa tersebar jarang di tanah terbuka, sementara lubang jalan dangkal mengikuti bekas roda tanpa merusak keterbacaan jalan. Kerikil menandai bahu jalan. Detail atap, panel surya dan ventilasi tidak menambah penghalang radio maupun fisika.
 
 | Layar | Hierarki dan aksi |
 |---|---|
 | Title | Desa M01 mengisi layar, dan UGV berkeliling jalannya dengan simulasi yang sama seperti permainan. Reduced Motion memakai bidikan diam. Lockup putih dan aksi berada di bayangan yang memudar ke lanskap, tanpa tepi keras. Potret menaruh adegan di atas aksi. Aksi utama menyebut misi yang dibuka: Start, Continue, atau Replay bila semua selesai. Tanpa kartu statistik, tanpa gulir pada teks 100%. |
 | Mission Select | Peta sektor, status Locked/Available/Complete, nama Inggris, satu paragraf alasan penguncian atau konteks Indonesia. |
-| Briefing | Peta misi utuh mengisi layar: geser dengan tetikus, jari, atau tombol panah, perbesar dengan roda, cubitan, atau tombol. Garis lime utuh adalah jalan UGV, garis biru putus-putus adalah penerbangan ke posko. Di atas: judul dan syarat. Di bawah: langkah rute yang dapat diklik, Preview Route, Required Objectives, kondisi khusus, Bonus, pilihan UAV, Controls sesuai UAV, Deploy UGV. Label yang titiknya berada di balik teks disembunyikan. |
+| Briefing | Peta misi utuh mengisi layar: geser dengan tetikus, jari, atau tombol panah, perbesar dengan roda, cubitan, atau tombol. Garis lime utuh adalah jalan UGV, garis putih putus-putus adalah penerbangan ke posko. Di atas: judul dan syarat. Di bawah: langkah rute yang dapat diklik, Preview Route, Required Objectives, kondisi khusus, Bonus, pilihan UAV, Controls sesuai UAV, Deploy UGV. Label yang titiknya berada di balik teks disembunyikan. |
 | Gameplay | Dunia mengambil ruang utama. Kiri atas tujuan dan waktu, kanan atas minimap, kiri bawah kendaraan, tengah bawah tiga node, kanan bawah link. Badge SIMULATED selalu terlihat selama sesi. |
 | Vehicle Switch | Pilihan UGV dan UAV misi, energi, status Parked/Hover/Loiter. Tombol Take Off, Land, Approach atau Recover sesuai konteks. |
 | Tactical Map | Panel transparan di sisi kanan, di potret tepat di bawah panel misi. Permainan tetap berjalan dan kamera menggeser kendaraan ke bidang yang bebas. Legenda dan jejak. Cakupan yang belum dikunjungi kosong. |

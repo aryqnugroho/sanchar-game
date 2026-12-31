@@ -1,7 +1,16 @@
-import { Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry } from 'three'
+import { BufferAttribute, BufferGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3, type Material } from 'three'
 import { createRng } from '../core/rng'
-import { distanceToPolyline, type Level, type Point } from '../world/level'
-import { createGround, noise } from './ground'
+import { distanceToPolyline, type Area, type Level, type Point } from '../world/level'
+import { createGround, noise, puddleContour } from './ground'
+import {
+  createFoliageMaterial,
+  createGroundMaterial,
+  createPuddleWaterMaterial,
+  createRiverWaterMaterial,
+  createSeaWaterMaterial,
+  createStructureMaterial,
+  createWorldUniforms,
+} from './materials'
 import { Mesher } from './mesher'
 import { canHide, createStructure, paintStructure, smallGeometries, treeGeometries, type BuiltStructure } from './models'
 
@@ -10,10 +19,106 @@ const CHUNK_M = 130
 
 interface Item extends Point { scale: number, turn: number }
 
-export interface WorldModel { group: Group, buildings: BuiltStructure[], dispose(): void }
+export interface WorldModel { group: Group, buildings: BuiltStructure[], update(timeS: number, calm: boolean): void, dispose(): void }
+
+/** Bentuk permukaan genangan yang persis mengikuti kontur tepi lumpur di ground.ts, lengkap dengan UV radial. */
+function puddleSurfaceGeometry(w: Area, y: number, inset: number): BufferGeometry {
+  const cx = (w.x0 + w.x1) / 2
+  const cz = (w.z0 + w.z1) / 2
+  const sides = 56
+  const pos: number[] = []
+  const uvs: number[] = []
+  const edge = (i: number) => {
+    const a = ((i % sides) / sides) * Math.PI * 2
+    const p = puddleContour(w, a, inset)
+    return { x: p.x, z: p.z, u: 0.5 + Math.cos(a) * 0.5, v: 0.5 + Math.sin(a) * 0.5 }
+  }
+  for (let i = 0; i < sides; i++) {
+    const a = edge(i + 1)
+    const b = edge(i)
+    pos.push(cx, y, cz, a.x, y, a.z, b.x, y, b.z)
+    uvs.push(0.5, 0.5, a.u, a.v, b.u, b.v)
+  }
+  const g = new BufferGeometry()
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2))
+  g.computeVertexNormals()
+  return g
+}
+
+/** Rumpun alang-alang tepi air, batu basah, dan daun teratai kecil agar genangan terasa hidup dan alami. */
+function buildPuddleEdgeProps(level: Level): { reeds: BufferGeometry | null, shoreProps: BufferGeometry | null } {
+  if (!level.water.length) return { reeds: null, shoreProps: null }
+  const rng = createRng(19, `cosmetic/puddle-props/${level.id}`)
+  const reeds = new Mesher()
+  const props = new Mesher()
+  const reedCols = ['#6E8750', '#7E9659', '#929F5E', '#5F7747']
+  const stoneCols = ['#7D7667', '#8F8776', '#6D685C']
+  const padCols = ['#62834A', '#749253', '#587844']
+
+  const clearOfRoad = (p: Point, margin: number) => level.roads.every((r) => distanceToPolyline(p, r.points) > r.width / 2 + margin)
+  const clearOfStruct = (p: Point) => level.structures.every((s) => s.kind === 'grove' || p.x < s.x0 - 1.2 || p.x > s.x1 + 1.2 || p.z < s.z0 - 1.2 || p.z > s.z1 + 1.2)
+
+  for (const w of level.water) {
+    const perimSlots = 20
+    for (let i = 0; i < perimSlots; i++) {
+      const a = ((i + (rng.uniform() - 0.5) * 0.55) / perimSlots) * Math.PI * 2
+      const bank = puddleContour(w, a, 0.35 + rng.uniform() * 0.75)
+      if (!clearOfRoad(bank, 1.3) || !clearOfStruct(bank)) continue
+
+      // Kelompok rumput/alang-alang tepi genangan (ikut bergoyang lembut oleh angin).
+      if (rng.uniform() < 0.58) {
+        const blades = 3 + Math.floor(rng.uniform() * 3)
+        for (let b = 0; b < blades; b++) {
+          const ox = (rng.uniform() - 0.5) * 0.65
+          const oz = (rng.uniform() - 0.5) * 0.65
+          const h = 0.42 + rng.uniform() * 0.46
+          const col = reedCols[Math.floor(rng.uniform() * reedCols.length)]!
+          reeds.box(col, bank.x + ox, 0.06, bank.z + oz, 0.08, h, 0.08, {
+            x: (rng.uniform() - 0.5) * 0.42,
+            y: rng.uniform() * Math.PI,
+            z: (rng.uniform() - 0.5) * 0.42,
+          })
+        }
+      }
+
+      // Batu tepi air setengah terendam.
+      if (rng.uniform() < 0.46) {
+        const stonePos = puddleContour(w, a + (rng.uniform() - 0.5) * 0.14, 0.55 + rng.uniform() * 0.85)
+        if (clearOfRoad(stonePos, 1.1)) {
+          const col = stoneCols[Math.floor(rng.uniform() * stoneCols.length)]!
+          const sx = 0.32 + rng.uniform() * 0.38
+          const sz = 0.28 + rng.uniform() * 0.34
+          const sy = 0.14 + rng.uniform() * 0.14
+          props.box(col, stonePos.x, 0.04, stonePos.z, sx, sy, sz, {
+            x: (rng.uniform() - 0.5) * 0.18,
+            y: rng.uniform() * Math.PI,
+            z: (rng.uniform() - 0.5) * 0.18,
+          })
+        }
+      }
+
+      // Beberapa daun teratai / daun gugur mengapung di teluk dangkal dekat pinggir (tengah tetap lega untuk UGV).
+      if (rng.uniform() < 0.34) {
+        const padPos = puddleContour(w, a, 1.7 + rng.uniform() * 1.4)
+        const count = 2 + Math.floor(rng.uniform() * 3)
+        for (let k = 0; k < count; k++) {
+          const px = padPos.x + (rng.uniform() - 0.5) * 1.1
+          const pz = padPos.z + (rng.uniform() - 0.5) * 1.1
+          const r = 0.22 + rng.uniform() * 0.18
+          props.disc(padCols[(i + k) % padCols.length]!, px, 0.102, pz, r, 7)
+        }
+      }
+    }
+  }
+  return {
+    reeds: reeds.empty ? null : reeds.build(),
+    shoreProps: props.empty ? null : props.build(),
+  }
+}
 
 /** Instans dibagi per petak agar yang di luar layar tidak digambar. */
-function chunked(group: Group, shape: BufferGeometry, items: Item[], shadow: boolean): void {
+function chunked(group: Group, shape: BufferGeometry, items: Item[], shadow: boolean, material: Material): void {
   const chunks = new Map<string, Item[]>()
   for (const p of items) {
     const key = `${Math.floor(p.x / CHUNK_M)},${Math.floor(p.z / CHUNK_M)}`
@@ -21,7 +126,6 @@ function chunked(group: Group, shape: BufferGeometry, items: Item[], shadow: boo
     if (list) list.push(p)
     else chunks.set(key, [p])
   }
-  const material = new MeshLambertMaterial({ vertexColors: true })
   const m = new Matrix4()
   for (const list of chunks.values()) {
     const mesh = new InstancedMesh(shape, material, list.length)
@@ -35,25 +139,73 @@ function chunked(group: Group, shape: BufferGeometry, items: Item[], shadow: boo
 
 export function createWorld(level: Level, detail: number, strip: boolean): WorldModel {
   const group = new Group()
+  const uniforms = createWorldUniforms()
   const rng = createRng(7, `cosmetic/world/${level.id}`)
   const range = (min: number, max: number) => min + (max - min) * rng.uniform()
   const item = (x: number, z: number, min: number, max: number): Item => ({ x, z, scale: range(min, max), turn: range(0, Math.PI * 2) })
+  const ownedMaterials = new Set<Material>()
+  const own = <T extends Material>(m: T): T => { ownedMaterials.add(m); return m }
 
-  const flat = new MeshLambertMaterial({ vertexColors: true })
+  const groundMat = own(createGroundMaterial())
   for (const geometry of createGround(level, strip)) {
-    const mesh = new Mesh(geometry, flat)
+    const mesh = new Mesh(geometry, groundMat)
     mesh.receiveShadow = true
     group.add(mesh)
   }
 
   const buildings = level.structures.filter(canHide).map((s) => createStructure(s, level))
-  for (const b of buildings) group.add(b.mesh)
+  for (const b of buildings) {
+    ownedMaterials.add(b.material)
+    group.add(b.mesh)
+  }
   const rest = new Mesher()
   for (const s of level.structures) if (!canHide(s)) paintStructure(rest, s, level)
   if (!rest.empty) {
-    const mesh = new Mesh(rest.build(), new MeshLambertMaterial({ vertexColors: true }))
+    const mesh = new Mesh(rest.build(), own(createStructureMaterial()))
     mesh.castShadow = mesh.receiveShadow = true
     group.add(mesh)
+  }
+
+  // Lapisan air animasi: sungai mengalir deras di tengah, laut berombak ke pantai, dan genangan mengilap.
+  const riverMat = own(createRiverWaterMaterial(uniforms))
+  const seaMat = own(createSeaWaterMaterial(uniforms))
+  const puddleMat = own(createPuddleWaterMaterial(uniforms))
+  for (const s of level.structures) {
+    if (s.kind !== 'river') continue
+    const w = s.x1 - s.x0
+    const d = s.z1 - s.z0
+    const cx = (s.x0 + s.x1) / 2
+    const cz = (s.z0 + s.z1) / 2
+    const mesh = new Mesh(new PlaneGeometry(w, d, w > 60 ? 10 : 6, Math.max(8, Math.round(d / 20))).rotateX(-Math.PI / 2), w > 60 ? seaMat : riverMat)
+    mesh.position.set(cx, 0.098, cz)
+    mesh.receiveShadow = true
+    mesh.renderOrder = 1
+    group.add(mesh)
+  }
+  for (const w of level.water) {
+    const mesh = new Mesh(puddleSurfaceGeometry(w, 0.094, -0.35), puddleMat)
+    mesh.receiveShadow = true
+    mesh.renderOrder = 1
+    group.add(mesh)
+  }
+
+  // Lampu penanda menara radio posko dan LED status tiap sensor lapangan agar dunia terasa hidup.
+  const beacons: MeshBasicMaterial[] = []
+  const sensorLeds: { mat: MeshBasicMaterial, phase: number }[] = []
+  for (const s of level.structures) {
+    if (s.kind === 'mast') {
+      const mat = own(new MeshBasicMaterial({ color: '#E85D4F' }))
+      const lamp = new Mesh(new SphereGeometry(0.22, 8, 6), mat)
+      lamp.position.set((s.x0 + s.x1) / 2, s.height + 0.04, (s.z0 + s.z1) / 2)
+      group.add(lamp)
+      beacons.push(mat)
+    } else if (s.kind === 'sensor') {
+      const mat = own(new MeshBasicMaterial({ color: '#C4F542' }))
+      const led = new Mesh(new SphereGeometry(0.14, 7, 5), mat)
+      led.position.set((s.x0 + s.x1) / 2, 1.38, (s.z0 + s.z1) / 2)
+      group.add(led)
+      sensorLeds.push({ mat, phase: sensorLeds.length * 1.9 })
+    }
   }
 
   // Pohon di dalam arena selalu berasal dari metadata batang. Dekorasi bebas hanya di luar batas.
@@ -67,10 +219,11 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
     const p = { x: side === 0 ? -out : side === 1 ? n + out : along, z: side === 2 ? -out : side === 3 ? n + out : along }
     if (noise(p.x / 24, p.z / 24, 21) > 0.42) trees.push(item(p.x, p.z, 0.9, 1.6))
   }
+  const treeMat = own(createFoliageMaterial(uniforms, 0.032))
   const shapes = treeGeometries()
   const kinds: Item[][] = [[], [], []]
   trees.forEach((p, i) => kinds[i % 7 === 6 ? 2 : noise(p.x / 30, p.z / 30, 22) > 0.5 ? 0 : 1]!.push(p))
-  shapes.forEach((shape, i) => chunked(group, shape, kinds[i]!, true))
+  shapes.forEach((shape, i) => chunked(group, shape, kinds[i]!, true, treeMat))
 
   // Rumput dan semak rendah hanya tekstur visual, tidak menghalangi gerak maupun radio.
   const small: Item[][] = [[], [], [], []]
@@ -92,18 +245,46 @@ export function createWorld(level: Level, detail: number, strip: boolean): World
   }
   // Semak memenuhi kelompok pohon yang memang bervolume vegetasi di radio.
   for (const s of level.structures) if (s.kind === 'grove') for (let i = 0; i < (s.x1 - s.x0) * (s.z1 - s.z0) / 14; i++) small[1]!.push(item(range(s.x0, s.x1), range(s.z0, s.z1), 0.8, 1.5))
-  smallGeometries().forEach((shape, i) => chunked(group, shape, small[i]!, i === 1 || i === 2))
+  const grassMat = own(createFoliageMaterial(uniforms, 0.058))
+  const rockMat = own(createStructureMaterial())
+  smallGeometries().forEach((shape, i) => chunked(group, shape, small[i]!, i === 1 || i === 2, i === 2 ? rockMat : grassMat))
+  const puddleProps = buildPuddleEdgeProps(level)
+  if (puddleProps.reeds) {
+    const mesh = new Mesh(puddleProps.reeds, grassMat)
+    mesh.castShadow = mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  if (puddleProps.shoreProps) {
+    const mesh = new Mesh(puddleProps.shoreProps, rockMat)
+    mesh.receiveShadow = true
+    mesh.renderOrder = 2
+    group.add(mesh)
+  }
 
   return {
     group,
     buildings,
+    update(timeS: number, calm: boolean) {
+      uniforms.uWind.value = calm ? 0 : 1
+      if (!calm) uniforms.uTime.value = timeS
+      const blink = calm ? 0.75 : 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(timeS * 3.6))
+      for (const b of beacons) b.color.setRGB(0.92 * blink + 0.14, 0.25 * blink + 0.06, 0.2 * blink + 0.05)
+      for (const led of sensorLeds) {
+        const pulse = calm ? 0.85 : 0.42 + 0.58 * (0.5 + 0.5 * Math.sin(timeS * 2.8 + led.phase))
+        led.mat.color.setRGB(0.55 + 0.28 * pulse, 0.72 + 0.24 * pulse, 0.18 + 0.12 * pulse)
+      }
+    },
     dispose() {
+      const disposedGeo = new Set<BufferGeometry>()
       group.traverse((o) => {
         if (!(o instanceof Mesh)) return
-        o.geometry.dispose()
-        o.material.dispose()
+        if (!disposedGeo.has(o.geometry)) {
+          disposedGeo.add(o.geometry)
+          o.geometry.dispose()
+        }
         if (o instanceof InstancedMesh) o.dispose()
       })
+      for (const mat of ownedMaterials) mat.dispose()
     },
   }
 }

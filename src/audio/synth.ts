@@ -115,4 +115,34 @@ export class Synth {
   scrape(to: AudioNode, at: number, peak: number): void {
     this.run(at, at + 0.5, this.noise(this.filter('bandpass', 620, 0.9, this.envelope(to, at, peak, 0.004, 0.24))))
   }
+
+  /** Cipratan air singkat saat UGV menghantam genangan air. */
+  splash(to: AudioNode, at: number, peak: number): void {
+    const g = this.envelope(to, at, peak, 0.006, 0.28)
+    const f = this.filter('bandpass', 1650, 0.75, g)
+    f.frequency.setValueAtTime(1650, at)
+    f.frequency.exponentialRampToValueAtTime(480, at + 0.24)
+    this.run(at, at + 0.45, this.noise(f))
+  }
+
+  /** Bunyi tercebur berat + gelembung rendah saat UGV tenggelam di sungai atau laut. */
+  plunge(to: AudioNode, at: number, peak: number): void {
+    const g = this.envelope(to, at, peak, 0.01, 0.62)
+    const f = this.filter('bandpass', 980, 0.65, g)
+    f.frequency.setValueAtTime(980, at)
+    f.frequency.exponentialRampToValueAtTime(185, at + 0.55)
+    const body = this.osc('sine', 120, this.envelope(to, at, peak * 0.65, 0.008, 0.34))
+    body.frequency.exponentialRampToValueAtTime(48, at + 0.28)
+    this.run(at, at + 0.9, this.noise(f), body)
+  }
+
+  /** Hentakan suspensi singkat saat roda UGV melewati lubang retakan gempa. */
+  bump(to: AudioNode, at: number, peak: number): void {
+    const g = this.envelope(to, at, peak, 0.003, 0.14)
+    const o = this.osc('sine', 118, g)
+    o.frequency.setValueAtTime(118, at)
+    o.frequency.exponentialRampToValueAtTime(56, at + 0.09)
+    const grit = this.noise(this.filter('bandpass', 540, 1.4, this.envelope(to, at, peak * 0.42, 0.002, 0.06)))
+    this.run(at, at + 0.22, o, grit)
+  }
 }

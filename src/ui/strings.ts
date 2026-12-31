@@ -151,6 +151,7 @@ export function failText(reason: FailReason, nodeId: NodeId | null): string {
     case 'NODE_DEADLINE': return `Laporan ${node} tidak tiba sebelum tenggatnya.`
     case 'UAV_ENERGY': return 'Energi UAV habis di udara, sehingga laporan tidak sampai ke posko.'
     case 'UGV_ENERGY': return node ? `Energi UGV habis sebelum laporan ${node} dipindahkan ke UAV.` : 'Energi UGV habis sebelum semua tujuan terpenuhi.'
+    case 'UGV_SUBMERGED': return 'UGV tenggelam di perairan dalam. Ulangi misi dari titik awal dan jaga jarak dari tepi sungai atau laut.'
   }
 }
 
@@ -180,6 +181,8 @@ export const hint = {
   second: 'Inspeksi kedua belum dimulai. Tunggu laporan SHM setelah detik 60.',
   rubble: 'Jalan tertutup puing. Cari jalan memutar.',
   river: 'Sungai tidak bisa dilewati UGV. Terima sinyal dari tepi ini.',
+  sinking: 'UGV tenggelam di perairan dalam! Kendaraan tidak dapat melintasi sungai atau laut.',
+  sunkReset: 'UGV tenggelam dan dikembalikan ke titik awal. Jaga jarak dari perairan dalam.',
   boundary: 'Ini batas area misi. Putar arah untuk melanjutkan.',
   collision: 'Jalur terhalang. Mundur, lalu ambil arah lain.',
   recover: 'UGV tersangkut. Pilih Recover untuk mundur ke jalur aman.',

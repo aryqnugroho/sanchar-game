@@ -222,7 +222,7 @@ export function drawMap(canvas: HTMLCanvasElement, { level, snapshot: s, log, no
     }
     c.globalAlpha = 1
   }
-  if (log) for (const [vehicle, color, dash] of [['uav', t.air, [6, 5]], ['ugv', t.ink, []]] as const) {
+  if (log) for (const [vehicle, color, dash] of [['uav', t.air, [6, 5]], ['ugv', t.signal, []]] as const) {
     c.setLineDash([...dash])
     for (const [width, stroke] of [[5, 'rgb(13 14 13 / .75)'], [2.4, color]] as const) {
       c.strokeStyle = stroke

@@ -29,7 +29,10 @@ export class LivePanel {
     this.el.dataset.name = kind
     this.el.setAttribute('aria-label', panel.title)
     this.el.innerHTML = panel.html
+    this.el.classList.remove('entering')
     this.el.hidden = false
+    void this.el.offsetWidth
+    this.el.classList.add('entering')
     this.paint = panel.mount(this.el)
     this.onChange()
     this.paint()

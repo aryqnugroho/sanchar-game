@@ -7,8 +7,13 @@ test('Telemetry: tab kategori, status LOS, penjelasan dan grafik tanpa scrollbar
   await page.locator('#telemetry').tap()
   const live = panel(page, 'telemetry')
   const tick = (await snapshot(page)).tick
-  const fits = () => live.evaluate(el => [el, ...el.querySelectorAll('.telemetry, button')].every(box =>
-    box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1))
+  const fits = () => live.evaluate(el => {
+    const panelRect = el.getBoundingClientRect()
+    const tip = el.querySelector('.panel-tip')
+    const tipFits = !tip || tip.getBoundingClientRect().bottom <= panelRect.bottom - 1
+    return tipFits && [el, ...el.querySelectorAll('.telemetry, button, .panel-tip')].every(box =>
+      box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1)
+  })
   await expect(live.locator('#hop-los')).toBeVisible()
   await expect(live.locator('[data-cat="0"]')).toHaveAttribute('aria-selected', 'true')
   await expect(live.locator('[data-cat="graph"]')).toBeVisible()
@@ -33,6 +38,10 @@ test('Telemetry: tab kategori, status LOS, penjelasan dan grafik tanpa scrollbar
   await expect(live.locator('[data-cat="graph"]')).toBeHidden()
   await expect(live.locator('#hop-los')).toBeVisible()
   await expect.poll(fits).toBe(true)
+  await page.locator('#overlay').click()
+  await expect(page.locator('#overlay-name')).toBeHidden()
+  await page.locator('#overlay').click()
+  await page.locator('#overlay').click()
   await page.screenshot({ path: `${SHOTS}/signal-desktop.png` })
   expect((await snapshot(page)).tick).toBeGreaterThan(tick)
   await page.close()

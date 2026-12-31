@@ -74,7 +74,7 @@ Buka peta dan Link Telemetry untuk memantau status LOS/penghalang, berpindah tab
 
 Untuk memainkan kampanye, pilih **Start** atau **Mission Select**.
 
-1. **Pilih misi** dan pelajari petanya. Garis hijau adalah saran jalan UGV, garis biru putus-putus adalah penerbangan UAV ke posko. Tekan **Preview Route** untuk melihat alurnya, lalu **Deploy UGV**.
+1. **Pilih misi** dan pelajari petanya. Garis hijau adalah saran jalan UGV, garis putih putus-putus adalah penerbangan UAV ke posko. Tekan **Preview Route** untuk melihat alurnya, lalu **Deploy UGV**.
 2. **Dekati sensor.** Laporan masuk sendiri saat sinyal Wi-Fi cukup kuat. Bangunan dan bukit melemahkan sinyal, jadi posisi Anda berpengaruh.
 3. **Terbangkan UAV** untuk mengambil laporan dari UGV. Jika terhalang, naikkan UAV atau geser ke tempat terbuka.
 4. **Kirim ke posko.** UAV meneruskan laporan bila cukup dekat dengan posko. Bila jaringannya mati, mendaratlah di sana untuk menyerahkannya langsung.

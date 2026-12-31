@@ -90,7 +90,7 @@ export class TrainingLog {
   hint(s: Snapshot, touch: boolean, panel: PanelKind | null): string | null {
     const { done } = this
     const { uav, timeMs } = s
-    if (panel === 'map') return 'Hijau menandai cakupan beberapa sensor. Biru menunjukkan SiK. Tutup peta untuk lanjut.'
+    if (panel === 'map') return 'Hijau menandai cakupan beberapa sensor. Putih menunjukkan SiK. Tutup peta untuk lanjut.'
     if (panel === 'telemetry') return 'Pilih Link untuk melihat penghalang. Ketuk RSSI atau SNR untuk membaca artinya.'
     if (!done.has('map')) return touch ? 'Ketuk minimap untuk membuka Map.' : 'Tekan M untuk membuka Map dan mencari sensor.'
     if (!done.has('telemetry')) return touch ? 'Ketuk grafik untuk membuka Link Telemetry.' : 'Tekan T untuk membuka Link Telemetry.'

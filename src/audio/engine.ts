@@ -3,6 +3,8 @@ import type { SimEvent } from '../core/types'
 import type { Settings } from '../storage/save'
 import { FIXEDWING, MULTIROTOR } from '../vehicles/uav'
 import { UGV } from '../vehicles/ugv'
+import { sampleTerrainBump } from '../world/fissures'
+import type { Level } from '../world/level'
 import { Synth } from './synth'
 
 export const BPM = 72
@@ -51,6 +53,10 @@ export class AudioEngine {
   private airborne = false
   private acquired = false
   private sikLost = false
+  private wasInWater = false
+  private wasSinking = false
+  private lastSplashAt = -Infinity
+  private lastBumpAt = -Infinity
   private tap = 0
   private volume: Settings | null = null
 
@@ -108,7 +114,8 @@ export class AudioEngine {
     this.lastLink.clear()
     this.lostLinks.clear()
     this.delivered = 0
-    this.airborne = this.acquired = this.sikLost = false
+    this.airborne = this.acquired = this.sikLost = this.wasInWater = this.wasSinking = false
+    this.lastSplashAt = this.lastBumpAt = -Infinity
     this.step = 0
     this.duck.gain.cancelScheduledValues(this.now)
     this.ramp(this.duck.gain, 1, 0.02)
@@ -206,7 +213,11 @@ export class AudioEngine {
       case 'lowEnergy': synth.thud(buses.alerts, at, 0.55); synth.thud(buses.alerts, at + 0.26, 0.55); this.dip(); break
       case 'takeOff': synth.scrape(buses.alerts, at, 0.12); break
       case 'landed': synth.thud(buses.alerts, at, 0.3); break
-      case 'collision': synth.scrape(buses.alerts, at, 0.3); synth.thud(buses.alerts, at, 0.35); break
+      case 'collision':
+        synth.scrape(buses.alerts, at, 0.32)
+        synth.thud(buses.alerts, at, 0.4)
+        synth.wood(buses.alerts, at + 0.012, 0.16, 210)
+        break
       case 'ui': synth.wood(buses.ui, at, 0.12, [620, 590, 650][this.tap++ % 3]); break
       case 'complete':
         this.stopMusic(0.25)
@@ -287,8 +298,8 @@ export class AudioEngine {
     }
   }
 
-  /** Motor mengikuti kelajuan kendaraan aktif, angin mengikuti ketinggian. */
-  update(s: Snapshot | null): void {
+  /** Motor mengikuti kelajuan kendaraan aktif, angin mengikuti ketinggian, plus tekstur permukaan & lubang gempa. */
+  update(s: Snapshot | null, level?: Level): void {
     const { motor, wind } = this
     if (!s || s.outcome.status !== 'RUNNING') {
       this.ramp(motor.gain.gain, 0, 0.15)
@@ -296,26 +307,47 @@ export class AudioEngine {
       return
     }
     const t = 0.09
+    if (s.ugv.sinking && !this.wasSinking) {
+      this.synth.plunge(this.buses.vehicle, this.now + 0.005, 0.45)
+    }
+    this.wasSinking = s.ugv.sinking
+
     if (s.active === 'ugv') {
       const v = Math.min(1.3, s.ugv.groundSpeed / UGV.maxForward)
       const load = Math.min(1.4, Math.abs(s.ugv.speed) / UGV.maxForward)
-      this.ramp(motor.gain.gain, s.ugv.energy > 0 ? 0.05 + Math.min(1, load) * 0.11 : 0, t)
+      this.ramp(motor.gain.gain, !s.ugv.sinking && s.ugv.energy > 0 ? 0.05 + Math.min(1, load) * 0.11 : 0, t)
       this.ramp(motor.tone.frequency, 42 + load * 58 + (s.ugv.boosting ? 16 : 0), t)
       this.ramp(motor.tone2.frequency, 63 + load * 90 + (s.ugv.boosting ? 26 : 0), t)
-      // Desis air, derak kerikil, atau gemuruh ban. Selip menambah frekuensi tinggi.
-      const surface = s.ugv.inWater ? 2150 : s.ugv.onRoad ? 660 : 1250
+      // Desis air, kecipak lumpur sawah, derak kerikil, atau gemuruh ban. Selip menambah frekuensi tinggi.
+      const surface = s.ugv.inWater ? 2150 : s.ugv.inPaddy ? 960 : s.ugv.onRoad ? 660 : 1250
+      const surfaceGain = s.ugv.inWater ? 0.5 : s.ugv.inPaddy ? 0.42 : s.ugv.onRoad ? 0.22 : 0.34
       this.ramp(motor.texture.frequency, surface + v * 250 + Math.min(4, Math.abs(s.ugv.slip)) * 230, t)
-      this.ramp(motor.grit.gain, Math.min(0.5, v * (s.ugv.inWater ? 0.5 : s.ugv.onRoad ? 0.22 : 0.34) + Math.min(4, Math.abs(s.ugv.slip)) * 0.04), t)
+      this.ramp(motor.grit.gain, s.ugv.sinking ? 0.08 : Math.min(0.5, v * surfaceGain + Math.min(4, Math.abs(s.ugv.slip)) * 0.04), t)
+      if (!s.ugv.sinking && s.ugv.inWater && !this.wasInWater && s.ugv.groundSpeed > 2.0 && this.now - this.lastSplashAt > 0.6) {
+        this.lastSplashAt = this.now
+        this.synth.splash(this.buses.vehicle, this.now + 0.005, Math.min(0.42, 0.16 + v * 0.24))
+      }
+      if (level && !s.ugv.sinking && !s.ugv.inWater && s.ugv.groundSpeed > 2.0 && this.now - this.lastBumpAt > 0.36) {
+        const fx = Math.sin(s.ugv.heading)
+        const fz = -Math.cos(s.ugv.heading)
+        const hit = sampleTerrainBump(level, { x: s.ugv.x + fx * 0.9, z: s.ugv.z + fz * 0.9 })
+        if (hit) {
+          this.lastBumpAt = this.now
+          this.synth.bump(this.buses.vehicle, this.now + 0.005, Math.min(0.32, (0.14 + v * 0.14) * hit.intensity))
+        }
+      }
+      this.wasInWater = s.ugv.inWater
       this.ramp(wind.gain.gain, 0.055, 0.6)
     } else {
       const fixed = s.uav.type === 'fixedwing'
       const v = s.uav.groundSpeed / (fixed ? FIXEDWING.maxSpeed : MULTIROTOR.maxSpeed)
       const on = s.uav.airborne ? 1 : 0
-      this.ramp(motor.gain.gain, on * (0.07 + v * 0.05), 0.25)
+      const groundWash = !fixed && s.uav.airborne && s.uav.y < 18 ? (1 - s.uav.y / 18) : 0
+      this.ramp(motor.gain.gain, on * (0.07 + v * 0.05 + groundWash * 0.02), 0.25)
       this.ramp(motor.tone.frequency, (fixed ? 74 : 118) + v * 44 + s.uav.vy * 1.5, t)
       this.ramp(motor.tone2.frequency, (fixed ? 111 : 178) + v * 62 + s.uav.vy * 2, t)
-      this.ramp(motor.texture.frequency, (fixed ? 1150 : 850) + v * 350, 0.25)
-      this.ramp(motor.grit.gain, on * 0.2, 0.25)
+      this.ramp(motor.texture.frequency, (fixed ? 1150 : 850 - groundWash * 240) + v * 350, 0.25)
+      this.ramp(motor.grit.gain, on * (0.2 + groundWash * 0.16), 0.25)
       this.ramp(wind.gain.gain, 0.06 + Math.min(1, s.uav.y / 80) * 0.12, 0.6)
     }
   }

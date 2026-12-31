@@ -48,6 +48,7 @@ async function start(): Promise<void> {
   const store = await SaveStore.open(defaults(matchMedia('(prefers-reduced-motion: reduce)').matches, coarse ? 'Medium' : 'High'))
   const { data } = store
   const { settings } = data
+  root.dataset.reducedMotion = String(settings.reducedMotion)
 
   let view: GameView
   try {
@@ -455,6 +456,7 @@ async function start(): Promise<void> {
 
   function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
     settings[key] = value
+    root.dataset.reducedMotion = String(settings.reducedMotion)
     audio?.applySettings(settings)
     void store.write()
   }
@@ -581,7 +583,7 @@ async function start(): Promise<void> {
         : settings.reducedMotion ? { x: spawn.x + 5, z: spawn.z - (innerHeight > innerWidth ? 4 : 23), shot: 'title' }
         : { ...ahead(s.ugv), shot: 'title' },
     })
-    audio?.update(active ? s : null)
+    audio?.update(active ? s : null, mission.level)
     if (warmup) { warmup = false; lastFrame = null }
     audio?.schedule()
     paintPlan(now)

@@ -25,7 +25,9 @@ export function createGroundMover(level: Level, radius: number): GroundMover {
       .setTranslation((x0 + x1) / 2, 0, (z0 + z1) / 2)
     names.set(world.createCollider(desc).handle, id)
   }
-  for (const s of level.structures) if (s.collider) addPrism(s.id, s.x0, s.x1, s.z0, s.z1)
+  // Sungai dan laut tidak diberi dinding padat agar UGV bisa tergelincir dan tenggelam secara realistis.
+  // Struktur tersebut tetap bertanda collider: true pada Level sehingga pencari rute A* tidak pernah melewatinya.
+  for (const s of level.structures) if (s.collider && s.kind !== 'river') addPrism(s.id, s.x0, s.x1, s.z0, s.z1)
   const n = level.size
   addPrism('boundary-w', -EDGE_M, 0, 0, n)
   addPrism('boundary-e', n, n + EDGE_M, 0, n)

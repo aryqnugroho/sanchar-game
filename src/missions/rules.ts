@@ -2,7 +2,7 @@ import { type NodeId, type Report } from '../core/types'
 import type { LedgerEntry } from '../simulation/protocol/base'
 import type { Mission } from '../world/level'
 
-export type FailReason = 'DEADLINE' | 'NODE_DEADLINE' | 'UAV_ENERGY' | 'UGV_ENERGY'
+export type FailReason = 'DEADLINE' | 'NODE_DEADLINE' | 'UAV_ENERGY' | 'UGV_ENERGY' | 'UGV_SUBMERGED'
 export type Outcome = { status: 'RUNNING' } | { status: 'COMPLETE' } | { status: 'FAILED', reason: FailReason, nodeId: NodeId | null }
 
 const meetsSample = (m: Mission, r: Report) => r.sampledMs >= (m.minSampledMs[r.nodeId] ?? 0)
@@ -18,6 +18,7 @@ export interface Facts {
   loiterReceipt: boolean
   uavDown: boolean
   ugvEnergy: number
+  ugvSubmerged?: boolean
 }
 
 export function objectives(m: Mission, f: Pick<Facts, 'ledger' | 'loiterReceipt'>) {
@@ -38,6 +39,7 @@ export function judge(m: Mission, f: Facts): Outcome {
   if (late) return { status: 'FAILED', reason: 'NODE_DEADLINE', nodeId: late }
   if (f.nowMs >= m.deadlineMs) return { status: 'FAILED', reason: 'DEADLINE', nodeId: missing[0] ?? null }
   if (f.uavDown) return { status: 'FAILED', reason: 'UAV_ENERGY', nodeId: null }
+  if (f.ugvSubmerged) return { status: 'FAILED', reason: 'UGV_SUBMERGED', nodeId: null }
   if (f.ugvEnergy <= 0) {
     // Tanpa radio UGV, hanya laporan yang sudah ada di UAV atau server yang masih bisa dipakai.
     const lost = missing.find((id) => !f.onUav.some((r) => r.nodeId === id && meetsSample(m, r)))

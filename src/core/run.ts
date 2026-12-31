@@ -16,6 +16,7 @@ import { IDLE_INPUT, type Action, type Command, type ControlInput, type EmitEven
 const COLLISION_COOLDOWN_MS = 2000
 const STUCK_MS = 3000
 const RECOVERY_MS = 2500
+const SUBMERGE_MS = 1350
 const TRAIL_STEP_M = 0.5
 const TRAIL_POINTS = 24
 const LOW_ENERGY = [25, 10]
@@ -57,7 +58,7 @@ export interface Snapshot {
   remainingMs: number
   active: VehicleId
   context: ContextAction | null
-  ugv: UgvState & { inWater: boolean, onRoad: boolean, contactId: string | null, recovering: boolean }
+  ugv: UgvState & { inWater: boolean, inPaddy: boolean, onRoad: boolean, contactId: string | null, recovering: boolean, sinking: boolean, submerge: number }
   uav: UavState & { airborne: boolean, returnCost: number | null }
   nodes: NodeView[]
   zoneId: number | null
@@ -94,7 +95,10 @@ export class Run {
   private stuckSinceMs: number | null = null
   private trail: Point[] = []
   private recovery: { startMs: number, path: Point[] } | null = null
+  private submerging: { startMs: number, waterId: string, driftX: number, driftZ: number } | null = null
+  private ugvSubmerged = false
   private inWater = false
+  private inPaddy = false
   private onRoad = true
   private loiterReceipt = false
   private overlapSeen = false
@@ -143,7 +147,7 @@ export class Run {
     const landed = this.moveUav()
 
     const { ugv, uav } = this
-    const powered = ugv.energy > 0
+    const powered = ugv.energy > 0 && !this.submerging && !this.ugvSubmerged
     const ugvAntenna = { x: ugv.x, y: UGV.antennaM, z: ugv.z }
     const uavAntenna = { x: uav.x, y: Math.max(0.5, uav.y), z: uav.z }
     const airborne = isAirborne(uav)
@@ -213,7 +217,7 @@ export class Run {
 
   private context(): ContextAction | null {
     const { uav, config: { mission: { level: { basecamp } } } } = this
-    if (this.active === 'ugv') return !this.recovery && this.stuckSinceMs !== null && tickToMs(this.tick) - this.stuckSinceMs >= STUCK_MS ? 'RECOVER' : null
+    if (this.active === 'ugv') return !this.recovery && !this.submerging && this.stuckSinceMs !== null && tickToMs(this.tick) - this.stuckSinceMs >= STUCK_MS ? 'RECOVER' : null
     if (uav.phase === 'PAD') return uav.energy > 0 ? 'TAKE_OFF' : null
     const d = Math.hypot(uav.x - basecamp.x, uav.z - basecamp.z)
     if (uav.type === 'multirotor') return uav.phase === 'FLY' && d <= PAD_RADIUS_M ? 'LAND' : null
@@ -222,6 +226,7 @@ export class Run {
 
   private moveUgv(now: number): void {
     const { ugv } = this
+    if (this.submerging) return this.sinkUgv(now)
     if (this.recovery) return this.recover(now)
     const ground = this.groundAt(ugv)
     const before = ugv.energy
@@ -229,6 +234,25 @@ export class Run {
     const hitId = stepUgv(ugv, input, TICK_S, ground, this.mover)
     if (this.config.mission.freeRoam) ugv.energy = before
     this.checkEnergy('UGV', before, ugv.energy)
+    // Jika UGV meluncur masuk ke perairan dalam (sungai atau laut), mulai proses tenggelam.
+    const deep = this.deepWaterAt(ugv)
+    if (deep) {
+      const riverFlow = deep.x1 - deep.x0 <= 60
+      this.submerging = {
+        startMs: now,
+        waterId: deep.id,
+        driftX: riverFlow ? 0 : 1.1,
+        driftZ: riverFlow ? 2.4 : 0.35,
+      }
+      this.inWater = true
+      this.inPaddy = false
+      this.onRoad = false
+      this.stuckSinceMs = null
+      this.contactId = deep.id
+      this.collisions++
+      this.emit('COLLISION', { reason: deep.id })
+      return
+    }
     // Satu tabrakan saat kontak dimulai, lalu 2 detik setelah kontak berakhir (GDD §6).
     if (hitId && !this.contactId && now - this.contactEndedMs >= COLLISION_COOLDOWN_MS) {
       this.collisions++
@@ -248,11 +272,59 @@ export class Run {
     }
   }
 
+  private deepWaterAt(p: Point) {
+    return this.config.mission.level.structures.find(
+      (s) => s.kind === 'river' && p.x >= s.x0 + 0.55 && p.x <= s.x1 - 0.55 && p.z >= s.z0 && p.z <= s.z1,
+    )
+  }
+
+  /** UGV terseret arus dan tenggelam saat masuk sungai/laut. Kampanye gagal (retry dari awal), Training kembali ke spawn. */
+  private sinkUgv(now: number): void {
+    const { ugv } = this
+    const sub = this.submerging!
+    const progress = Math.min(1, (now - sub.startMs) / SUBMERGE_MS)
+    const [fx, fz] = [Math.sin(ugv.heading), -Math.cos(ugv.heading)]
+    const drag = Math.exp(-4.6 * TICK_S)
+    ugv.speed *= drag
+    ugv.slip *= drag
+    ugv.yawRate *= drag
+    ugv.boosting = false
+    const sinkDamp = Math.max(0, 1 - progress * 0.85)
+    const dx = (fx * ugv.speed - fz * ugv.slip + sub.driftX * sinkDamp) * TICK_S
+    const dz = (fz * ugv.speed + fx * ugv.slip + sub.driftZ * sinkDamp) * TICK_S
+    const next = this.mover.move(ugv, dx, dz)
+    ugv.x = next.x
+    ugv.z = next.z
+    ugv.groundSpeed = Math.hypot(dx, dz) / TICK_S
+    this.inWater = true
+    this.inPaddy = false
+    this.onRoad = false
+
+    if (now - sub.startMs < SUBMERGE_MS) return
+    if (this.config.mission.freeRoam) {
+      // Di mode Free Roam / Training, kembalikan UGV ke titik awal agar pemain memulai ulang dari start.
+      const { spawn } = this.config.mission.level
+      Object.assign(ugv, { x: spawn.x, z: spawn.z, heading: spawn.heading, speed: 0, slip: 0, yawRate: 0, groundSpeed: 0, boosting: false })
+      this.input = IDLE_INPUT
+      this.submerging = null
+      this.contactId = null
+      this.contactEndedMs = now
+      this.stuckSinceMs = null
+      this.inWater = false
+      this.inPaddy = false
+      this.trail = [{ x: spawn.x, z: spawn.z }]
+      this.emit('RECOVER', { reason: 'SUBMERGED_RESET' })
+    } else {
+      this.ugvSubmerged = true
+    }
+  }
+
   private groundAt(p: Point): Ground {
     const { level } = this.config.mission
     const water = level.water.find((w) => p.x >= w.x0 && p.x <= w.x1 && p.z >= w.z0 && p.z <= w.z1)
     this.inWater = water !== undefined
     this.onRoad = level.roads.some((r) => distanceToPolyline(p, r.points) <= r.width / 2 + 0.6)
+    this.inPaddy = !this.inWater && !this.onRoad && level.paddies.some((b) => p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1)
     return { onRoad: this.onRoad && !water, drag: water?.speedFactor ?? (this.onRoad ? 1 : UGV.groundFactor) }
   }
 
@@ -322,6 +394,7 @@ export class Run {
       loiterReceipt: this.loiterReceipt,
       uavDown: this.uav.phase === 'DOWN',
       ugvEnergy: this.ugv.energy,
+      ugvSubmerged: this.ugvSubmerged,
     })
     if (this.outcome.status === 'COMPLETE') this.emit('MISSION_COMPLETE')
     if (this.outcome.status === 'FAILED') this.emit('MISSION_FAILED', { reason: this.outcome.reason })
@@ -384,7 +457,16 @@ export class Run {
       remainingMs: Math.max(0, mission.deadlineMs - timeMs),
       active: this.active,
       context: this.context(),
-      ugv: { ...this.ugv, inWater: this.inWater, onRoad: this.onRoad, contactId: this.contactId, recovering: this.recovery !== null },
+      ugv: {
+        ...this.ugv,
+        inWater: this.inWater,
+        inPaddy: this.inPaddy,
+        onRoad: this.onRoad,
+        contactId: this.contactId,
+        recovering: this.recovery !== null,
+        sinking: this.submerging !== null || this.ugvSubmerged,
+        submerge: this.ugvSubmerged ? 1 : this.submerging ? Math.min(1, (timeMs - this.submerging.startMs) / SUBMERGE_MS) : 0,
+      },
       uav: { ...this.uav, airborne: isAirborne(this.uav), returnCost: this.returnCost() },
       nodes: this.wifi.snapshot().map((n) => {
         const last = this.ledger.findLast((e) => e.report.nodeId === n.id)

@@ -1,6 +1,7 @@
-import { CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, CircleGeometry, type BufferGeometry } from 'three'
+import { CircleGeometry, CylinderGeometry, Group, Mesh, MeshBasicMaterial, PlaneGeometry, type BufferGeometry } from 'three'
 import type { UavType } from '../core/types'
 import { tokens as t } from '../ui/theme'
+import { createVehicleMaterial, getContactShadowTexture } from './materials'
 import { Mesher } from './mesher'
 
 const DARK = '#2B302C'
@@ -9,15 +10,23 @@ const SHELL = '#F4F1E7'
 const SHELL_DIM = '#D9D6CA'
 
 const solid = (geometry: BufferGeometry): Mesh => {
-  const mesh = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true }))
+  const mesh = new Mesh(geometry, createVehicleMaterial())
   mesh.castShadow = true
+  mesh.receiveShadow = true
   return mesh
 }
 
-/** body bersandar saat berbelok dan mengerem, roda tetap menapak. */
-export interface UgvModel { group: Group, body: Mesh, wheels: Mesh[] }
+/** body bersandar saat berbelok dan mengerem, roda tetap menapak, antena melentur mengikuti gerak. */
+export interface UgvModel {
+  group: Group
+  body: Mesh
+  wheels: Mesh[]
+  antenna: Group
+  brakeLights: MeshBasicMaterial
+  contactShadow: Mesh<PlaneGeometry, MeshBasicMaterial>
+}
 
-/** Badan kotak terang, empat roda gelap, antena, dan pita arah lime. Menghadap −Z. */
+/** Badan kotak terang, empat roda gelap, antena lentur, dan pita arah lime. Menghadap −Z. */
 export function createUgv(): UgvModel {
   const group = new Group()
   const body = solid(new Mesher()
@@ -30,10 +39,28 @@ export function createUgv(): UgvModel {
     .box(DARK, 0, 0.66, -1.0, 0.86, 0.14, 0.1)
     .box('#FFF3C9', -0.34, 0.72, -1.03, 0.2, 0.1, 0.08).box('#FFF3C9', 0.34, 0.72, -1.03, 0.2, 0.1, 0.08)
     .cylinder(FRAME, 0, 1.0, -0.18, 0.07, 0.09, 0.42, 6).box(DARK, 0, 1.4, -0.24, 0.36, 0.2, 0.26) // kamera
-    .cylinder(DARK, 0.46, 1.2, 0.72, 0.025, 0.04, 1.35, 5).box(t.signal, 0.46, 2.52, 0.72, 0.13, 0.13, 0.13)
     .cylinder(DARK, -0.46, 1.2, 0.72, 0.025, 0.04, 0.8, 5)
     .build())
+  // Antena radio utama dipisah agar bisa melentur saat akselerasi, rem, belok, dan melewati lubang gempa.
+  const antenna = new Group()
+  antenna.position.set(0.46, 1.2, 0.72)
+  antenna.add(solid(new Mesher().cylinder(DARK, 0, 0, 0, 0.025, 0.04, 1.35, 5).box(t.signal, 0, 1.32, 0, 0.13, 0.13, 0.13).build()))
+  body.add(antenna)
+  // Lampu rem belakang menyala terang saat UGV mengerem atau mundur.
+  const brakeLights = new MeshBasicMaterial({ color: '#632622' })
+  const tailBar = new Mesh(new Mesher().box('#FFFFFF', -0.44, 0.72, 0.94, 0.24, 0.1, 0.05).box('#FFFFFF', 0.44, 0.72, 0.94, 0.24, 0.1, 0.05).build(), brakeLights)
+  body.add(tailBar)
   group.add(body)
+
+  // Bayangan kontak lembut di bawah bodi UGV agar kendaraan terasa menapak mantap pada semua preset grafis.
+  const contactShadow = new Mesh(
+    new PlaneGeometry(2.55, 3.15).rotateX(-Math.PI / 2),
+    new MeshBasicMaterial({ map: getContactShadowTexture(), transparent: true, opacity: 0.56, depthWrite: false }),
+  )
+  contactShadow.position.y = 0.085
+  contactShadow.renderOrder = 1
+  group.add(contactShadow)
+
   const wheels = ([[-1, -1], [1, -1], [-1, 1], [1, 1]] as const).map(([sx, sz]) => {
     const wheel = solid(new Mesher()
       .add(new CylinderGeometry(0.42, 0.42, 0.34, 12).rotateZ(Math.PI / 2), DARK)
@@ -46,7 +73,7 @@ export function createUgv(): UgvModel {
     return wheel
   })
   group.scale.setScalar(1.25)
-  return { group, body, wheels }
+  return { group, body, wheels, antenna, brakeLights, contactShadow }
 }
 
 /** still tampil saat rotor diam. blur dan disc menggantikannya saat berputar, sedangkan hub selalu tajam. */

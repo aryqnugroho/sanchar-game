@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { createRng } from '../core/rng'
-import { distanceToPolyline, type Level, type Point } from '../world/level'
+import { getLevelTerrainHazards } from '../world/fissures'
+import { distanceToPolyline, type Area, type Level, type Point } from '../world/level'
 import { tokens as t } from '../ui/theme'
 import { Mesher } from './mesher'
 
@@ -25,6 +26,25 @@ export function noise(x: number, z: number, seed: number): number {
   return a * (1 - v) + b * v
 }
 
+/** Kontur tepi genangan air organik dan deterministik yang dipakai bersama oleh tanah dan permukaan air. */
+export function puddleContour(w: Area, angle: number, inset = 0): { x: number, z: number, nx: number, nz: number } {
+  const cx = (w.x0 + w.x1) / 2
+  const cz = (w.z0 + w.z1) / 2
+  const rx = Math.max(1.2, (w.x1 - w.x0) / 2 - inset)
+  const rz = Math.max(1.2, (w.z1 - w.z0) / 2 - inset)
+  const seed = Math.round(w.x0 * 7 + w.z0 * 13)
+  const p1 = hash(seed, 1, 29) * Math.PI * 2
+  const p2 = hash(seed, 2, 29) * Math.PI * 2
+  const p3 = hash(seed, 3, 29) * Math.PI * 2
+  const organic = 0.86
+    + 0.085 * Math.sin(angle * 2 + p1)
+    + 0.055 * Math.cos(angle * 3 + p2)
+    + 0.028 * Math.sin(angle * 5 + p3)
+  const soft = (v: number) => Math.sign(v) * Math.abs(v) ** 0.74
+  const nx = soft(Math.cos(angle)) * organic
+  const nz = soft(Math.sin(angle)) * organic
+  return { x: cx + nx * rx, z: cz + nz * rz, nx, nz }
+}
 /** Membulatkan sudut jalan, lalu membagi rata tiap ±3 m. */
 export function smoothPath(points: Point[]): Point[] {
   const curve: Point[] = [points[0]!]
@@ -62,15 +82,17 @@ class Faces {
     for (let i = 0; i < 3; i++) this.colors.push(c.r * k, c.g * k, c.b * k)
   }
 
-  /** Pita mengikuti jalur. offset menggeser dari sumbu, rough membuat tepi tidak rata. */
-  ribbon(path: Point[], offset: number, width: number, y: number, color: string, rough = 0, vary = 0.03): void {
+  /** Pita mengikuti jalur. offset menggeser dari sumbu, rough membuat tepi tidak rata, taper menipis di ujung. */
+  ribbon(path: Point[], offset: number, width: number, y: number, color: string, rough = 0, vary = 0.03, taper = false): void {
     const c = new Color(color)
     const edge = (i: number, side: number): Point => {
       const p = path[i]!
       const a = path[Math.max(0, i - 1)]!
       const b = path[Math.min(path.length - 1, i + 1)]!
       const l = Math.hypot(b.x - a.x, b.z - a.z) || 1
-      const w = offset + side * (width / 2 + rough * (noise(p.x * 0.35 + side * 9, p.z * 0.35, 5) - 0.5))
+      const u = path.length > 1 ? i / (path.length - 1) : 0.5
+      const endFade = taper ? Math.sin(u * Math.PI) ** 0.75 : 1
+      const w = offset + side * ((width / 2 + rough * (noise(p.x * 0.35 + side * 9, p.z * 0.35, 5) - 0.5)) * endFade)
       return { x: p.x - ((b.z - a.z) / l) * w, z: p.z + ((b.x - a.x) / l) * w }
     }
     for (let i = 1; i < path.length; i++) {
@@ -159,20 +181,55 @@ function roads(level: Level): BufferGeometry {
       }
     }
   }
-  // Retakan tanah pascagempa. Tipis dan rata, sehingga tidak dibaca sebagai rintangan.
-  const rng = createRng(7, `cosmetic/fissure/${level.id}`)
-  const count = Math.round(Math.min(60, 9 * (level.size / 250) ** 1.4))
-  for (let i = 0; i < count; i++) {
-    let p = { x: level.size * (0.08 + rng.uniform() * 0.84), z: level.size * (0.08 + rng.uniform() * 0.84) }
-    let heading = rng.uniform() * Math.PI * 2
-    const line = [p]
-    for (let k = 0; k < 7 + rng.uniform() * 9; k++) {
-      heading += (rng.uniform() - 0.5) * 1.5
-      p = { x: p.x + Math.sin(heading) * 2.1, z: p.z + Math.cos(heading) * 2.1 }
-      line.push(p)
+  // Retakan rambut tipis di tanah terbuka (jarang, menipis alami di kedua ujung) dan lubang jalan dangkal biasa.
+  const { fissures, potholes } = getLevelTerrainHazards(level)
+  for (const line of fissures) {
+    f.ribbon(line, 0, 0.36, 0.065, '#A79973', 0.24, 0.03, true)
+    f.ribbon(line, 0, 0.14, 0.068, '#72644B', 0.1, 0.03, true)
+    f.ribbon(line, 0, 0.055, 0.070, '#4E4332', 0.04, 0.02, true)
+  }
+  const holeScuff = new Color('#C5AF88')
+  const holeSlope = new Color('#B19972')
+  const holeBedDry = new Color('#9A835F')
+  const holeBedDamp = new Color('#85775C')
+  const holeLipLight = new Color('#DFCCA7')
+  const pebbleCol = new Color('#A68F68')
+  for (const [idx, h] of potholes.entries()) {
+    const sides = 12
+    const ca = Math.cos(h.heading)
+    const sa = Math.sin(h.heading)
+    const patch = (rxScale: number, rzScale: number, ox: number, oz: number, y: number, col: Color, seed: number) => {
+      const cx = h.x + ox
+      const cz = h.z + oz
+      const pt = (k: number): Point => {
+        const a = ((k % sides) / sides) * Math.PI * 2
+        const wob = 0.84 + 0.28 * hash(idx * 19 + (k % sides), seed, 31)
+        const lx = Math.cos(a) * h.length * rxScale * wob
+        const lz = Math.sin(a) * h.radius * rzScale * wob
+        return { x: cx + lx * ca - lz * sa, z: cz + lx * sa + lz * ca }
+      }
+      for (let k = 0; k < sides; k++) {
+        const p1 = pt(k)
+        const p2 = pt(k + 1)
+        f.tri(col, 0.96 + 0.08 * hash(idx, k, seed), cx, y, cz, p2.x, y, p2.z, p1.x, y, p1.z)
+      }
     }
-    f.ribbon(line, 0, 0.62, 0.066, '#A08B62', 0.7)
-    f.ribbon(line, 0, 0.26, 0.068, '#5E5240', 0.3)
+    // Bibir kikisan tipis + cekungan jalan tanah dangkal (bergeser sedikit searah bayangan matahari, tanpa lubang hitam).
+    patch(1.18, 1.16, 0.05, 0.04, 0.064, holeLipLight, 4)
+    patch(1.12, 1.1, 0, 0, 0.065, holeScuff, 1)
+    patch(0.84, 0.82, -0.06, -0.05, 0.067, holeSlope, 2)
+    patch(0.56, 0.54, -0.1, -0.08, 0.069, h.damp ? holeBedDamp : holeBedDry, 3)
+    // Beberapa butir kerikil kecil di tepi lubang jalan.
+    for (let c = 0; c < 3; c++) {
+      const ang = hash(idx, c, 41) * Math.PI * 2
+      const dist = 1.02 + hash(idx, c, 42) * 0.32
+      const lx = Math.cos(ang) * h.length * dist
+      const lz = Math.sin(ang) * h.radius * dist
+      const cx = h.x + lx * ca - lz * sa
+      const cz = h.z + lx * sa + lz * ca
+      const cr = 0.08 + hash(idx, c, 43) * 0.08
+      f.tri(pebbleCol, 0.95 + c * 0.04, cx - cr, 0.070, cz, cx + cr * 0.75, 0.070, cz + cr * 0.9, cx + cr * 0.45, 0.070, cz - cr * 0.8)
+    }
   }
   return f.build()
 }
@@ -212,20 +269,27 @@ function details(level: Level, strip: boolean): BufferGeometry {
   for (const w of level.water) {
     const x = (w.x0 + w.x1) / 2
     const z = (w.z0 + w.z1) / 2
-    const pool = (color: string, y: number, inset: number) => {
-      const sides = 26
+    const sides = 48
+    const pool = (color: string, y: number, inset: number, jitter = 0) => {
       const edge = (i: number) => {
-        const a = (i / sides) * Math.PI * 2
-        const pow = (v: number) => Math.sign(v) * Math.abs(v) ** 0.55
-        const wobble = 1 - 0.07 * hash(i % sides, 1, 8)
-        return [x + pow(Math.cos(a)) * ((w.x1 - w.x0) / 2 - inset) * wobble, y, z + pow(Math.sin(a)) * ((w.z1 - w.z0) / 2 - inset) * wobble]
+        const idx = i % sides
+        const a = (idx / sides) * Math.PI * 2
+        const localInset = inset + (jitter ? (hash(idx, Math.round(w.x0), 19) - 0.5) * jitter : 0)
+        const p = puddleContour(w, a, localInset)
+        return [p.x, y, p.z]
       }
       for (let i = 0; i < sides; i++) m.face(color, [x, y, z, ...edge(i + 1), ...edge(i)])
     }
-    pool('#A28F67', 0.07, 0)
-    pool(t.water, 0.078, 1.1)
-    pool('#668B95', 0.084, 3.4)
-    for (let i = 0; i < 9; i++) m.flat('#8DB0B8', range(w.x0 + 5, w.x1 - 5), 0.09, range(w.z0 + 4, w.z1 - 4), range(1.2, 3.4), 0.14)
+    // Dasar genangan terendam berada di dalam area air, sedangkan tepi lumpur basah yang memudar halus digambar oleh shader air.
+    pool('#636A56', 0.074, 1.55, 0.45)
+    pool('#445757', 0.080, 3.1, 0.5)
+    // Kerikil kecil dan gumpalan lumpur di pinggir genangan agar tepinya terasa alami.
+    for (let i = 0; i < 14; i++) {
+      const a = ((i + hash(i, Math.round(w.x0), 53) * 0.6) / 14) * Math.PI * 2
+      const p = puddleContour(w, a, 0.55 + hash(i, Math.round(w.z0), 54) * 0.9)
+      const r = 0.14 + hash(i, Math.round(w.x0), 55) * 0.2
+      m.disc(i % 2 ? '#7C725A' : '#968B70', p.x, 0.084, p.z, r, 6)
+    }
   }
 
   const { field, basecamp } = level

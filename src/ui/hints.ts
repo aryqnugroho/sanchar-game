@@ -27,6 +27,8 @@ export function selectHint(s: Snapshot, c: HintContext): Hint | null {
   const { uav, ugv } = s
   const carrying = s.nodes.some((n) => n.delivery === 'ON_UAV' || n.delivery === 'PENDING_ACK')
 
+  if (ugv.sinking) return alert(hint.sinking)
+  if (last.RECOVER?.reason === 'SUBMERGED_RESET' && since('RECOVER') < 5000) return obstacle(hint.sunkReset)
   if (uav.airborne && uav.energy <= 25) return alert(hint.uavLow)
   if (uav.airborne && uav.returnCost !== null && uav.energy < uav.returnCost + 5) return alert(hint.uavReturn)
   if (ugv.energy <= 25 && s.nodes.some((n) => !n.done)) return alert(hint.ugvLow)

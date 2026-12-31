@@ -13,7 +13,7 @@ import { icons } from './icons'
 import { drawMap } from './map'
 import { HOP_BAND, HOP_NAME, NODE_NAME, SCORE_NAME, UAV_NAME, badgeText, desc, failText, label, missionText, reportText } from './strings'
 import { tokens as t } from './theme'
-import { HOP_COLOR } from '../rendering/effects'
+import { COVERAGE_COLOR, HOP_COLOR } from '../rendering/effects'
 import { planRoute } from '../world/route'
 import { obstruction, obstructionLabel } from './training'
 
@@ -95,6 +95,10 @@ export function briefingScreen(m: Mission, uav: UavType, touch: boolean): Screen
   const choice = m.uavOptions.length < 2 ? '' : `<div class="choice small" role="group" aria-label="${label.uav}">${m.uavOptions.map((u) => `<button data-action="choose-uav" data-arg="${u}" aria-pressed="${u === uav}" lang="en">${icons[u]}${UAV_NAME[u]}</button>`).join('')}</div>`
   const stops = planRoute(m).order.map((id, i) => ({ key: `n${id}`, mark: String(i + 1), name: `N${id} ${NODE_NAME[id]}`, place: m.level.nodes.find((n) => n.id === id)!.area.label }))
   const step = (key: string, mark: string, name: string, place: string) => `<li data-stop="${key}"><button data-action="look" data-arg="${key}" lang="en"><i>${mark}</i><span><strong>${name}</strong><small>${place}</small></span></button></li>`
+  const extraItems = `${missionText[m.id]!.notes.map((n) => `<li>${icons.warn}<span>${n}</span></li>`).join('')}${m.badge ? `<li class="bonus"><strong lang="en">${label.bonus}</strong><span>${badgeText(m.badge)}</span></li>` : ''}`
+  const extra = extraItems
+    ? `<details class="brief-extra"><summary lang="en"><span>${m.badge ? 'Notes & Bonus' : 'Mission Notes'}</span>${m.badge ? '<i class="bonus-dot" aria-hidden="true"></i>' : ''}</summary><div class="extra-pop"><ul class="notes">${extraItems}</ul></div></details>`
+    : ''
   return {
     kind: 'plan',
     title: m.title,
@@ -118,7 +122,7 @@ export function briefingScreen(m: Mission, uav: UavType, touch: boolean): Screen
         <section class="objective">
           <h2 lang="en">${label.required}</h2>
           <ul class="goals">${goals.map((g) => `<li>${g}</li>`).join('')}</ul>
-          <ul class="notes">${missionText[m.id]!.notes.map((n) => `<li>${icons.warn}<span>${n}</span></li>`).join('')}${m.badge ? `<li class="bonus"><strong lang="en">${label.bonus}</strong><span>${badgeText(m.badge)}</span></li>` : ''}</ul>
+          ${extra}
         </section>
         <div class="go">
           ${choice}
@@ -186,8 +190,8 @@ export function mapPanel(m: Mission, run: Run): Panel {
       <header><h2 lang="en">${label.map}</h2>
         <div class="choice small" role="group" aria-label="Coverage"><button data-layer="ugv" lang="en">UGV Coverage</button><button data-layer="uav" lang="en">UAV Coverage</button></div>${closer}</header>
       <canvas class="fill" data-map></canvas>
-      <ul class="legend" lang="en"><li><i style="background:${t.signal}"></i>2+ Nodes</li><li><i style="background:#F0EDC0"></i>1 Node</li><li><i style="background:${t.air}"></i>SiK</li><li><i style="background:${t.loss}"></i>No Signal</li><li class="trail"><i class="line"></i>UGV Route</li><li class="trail"><i class="line dash"></i>UAV Route</li></ul>
-      ${m.freeRoam ? '<p class="panel-tip" lang="id">Hijau: cakupan 2+ sensor · Biru: SiK · Tutup peta untuk lanjut.</p>' : ''}`,
+      <ul class="legend" lang="en"><li><i style="background:${t.signal}"></i>2+ Nodes</li><li><i style="background:${COVERAGE_COLOR.one}"></i>1 Node</li><li><i style="background:${t.air}"></i>SiK</li><li><i style="background:${t.loss}"></i>No Signal</li><li class="trail"><i class="line"></i>UGV Route</li><li class="trail"><i class="line dash"></i>UAV Route</li></ul>
+      ${m.freeRoam ? '<p class="panel-tip" lang="id">Hijau: cakupan 2+ sensor · Putih: SiK · Tutup peta untuk lanjut.</p>' : ''}`,
     mount: (root) => {
       const canvas = root.querySelector<HTMLCanvasElement>('[data-map]')!
       const layers = root.querySelectorAll<HTMLElement>('[data-layer]')
@@ -339,6 +343,7 @@ function telemetryBody(run: Run, live: boolean, hop?: Hop): { tabs: string, body
       </div>`,
     mount: (root) => {
       const chart = root.querySelector<HTMLCanvasElement>('[data-chart]')!
+      const fig = chart.parentElement!
       const list = root.querySelector<HTMLElement>('#metrics')!
       const catBar = root.querySelector<HTMLElement>('.metric-tabs')
       const tipEl = root.querySelector<HTMLElement>('[data-tip]')
@@ -364,6 +369,7 @@ function telemetryBody(run: Run, live: boolean, hop?: Hop): { tabs: string, body
         chart.hidden = false
         const drawn = chart.clientWidth > 0 && drawSeries(chart, run.log.series, tab, live ? LIVE_WINDOW_MS : Infinity)
         chart.hidden = !drawn
+        fig.dataset.empty = String(!drawn)
         root.querySelector('#chart-note')!.textContent = drawn ? (live ? 'RSSI (dBm)' : desc.chartGap) : tab === 'base' ? desc.baseMetric : desc.noData
         const current = run.snapshot()
         const rows = metrics(current, tab)
@@ -419,6 +425,9 @@ function telemetryBody(run: Run, live: boolean, hop?: Hop): { tabs: string, body
           list.innerHTML = detail
             ? `<button type="button" data-detail><span class="detail-head">${icons.back}<span class="detail-name">${detail}</span><b></b></span><span class="detail-body" lang="id">${explainMetric(detail, tab)}</span></button>`
             : group.map(([name]) => `<button type="button" data-metric="${name}"><span>${name}</span><b></b></button>`).join('')
+          list.classList.remove('swap')
+          void list.offsetWidth
+          list.classList.add('swap')
         }
         if (detail === 'Link' && tab !== 'base') {
           const link = tab === 'sik' ? current.sik : current.nodes[tab - 1]!
@@ -559,8 +568,10 @@ export function trainingScreen(aircraft: UavType): Screen {
         <li>${icons.ugv}<div><strong>Wi-Fi</strong><p>Dekati klinik dengan UGV. Bandingkan daya di balik pohon dan di jalan terbuka.</p></div></li>
         <li>${icons.multirotor}<div><strong>SiK &amp; Basecamp</strong><p>Terbangkan UAV ke UGV, ubah ketinggian, lalu bawa data ke posko.</p></div></li>
       </ol>
-      <div class="choice small" role="group" aria-label="Aircraft">${(['multirotor', 'fixedwing'] as const).map(u => `<button data-action="aircraft" data-arg="${u}" aria-pressed="${aircraft === u}" lang="en">${icons[u]}${UAV_NAME[u]}</button>`).join('')}</div>
-      <nav class="menu">${button('practice', 'Start Training', 'primary big')}${button('guide', 'Field Guide')}</nav>
+      <div class="training-actions">
+        <div class="choice small" role="group" aria-label="Aircraft">${(['multirotor', 'fixedwing'] as const).map(u => `<button data-action="aircraft" data-arg="${u}" aria-pressed="${aircraft === u}" lang="en">${icons[u]}${UAV_NAME[u]}</button>`).join('')}</div>
+        <nav class="menu">${button('practice', 'Start Training', 'primary')}${button('guide', 'Field Guide')}</nav>
+      </div>
       <p class="fine">${label.source} · Progres ada di Field Guide.</p>`,
   }
 }
